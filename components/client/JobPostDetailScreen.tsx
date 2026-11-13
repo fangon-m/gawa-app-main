@@ -756,51 +756,20 @@ export default function JobPostDetailScreen() {
     }
   };
 
-  const deleteJobPost = async () => {
+  const archiveJobPost = async () => {
     if (!jobPost) return;
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const supabase = getSupabaseClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error("You must be signed in to delete this job post.");
-
-      const { count, error: proposalsError } = await supabase
-        .from("job_proposals")
-        .select("proposal_id", { count: "exact", head: true })
-        .eq("job_post_id", jobPost.job_post_id);
-      if (proposalsError) throw proposalsError;
-      if ((count ?? 0) > 0) {
-        await loadDetails();
-        setDeleteError("This job post has proposals and can no longer be deleted.");
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from("job_posts")
-        .delete()
-        .eq("job_post_id", jobPost.job_post_id)
-        .eq("client_id", user.id)
-        .select("job_post_id")
-        .maybeSingle();
-      if (error) throw error;
-      if (!data) throw new Error("This job post could not be deleted.");
-
-      const bucketMarker = "/storage/v1/object/public/job-supporting-images/";
-      const imagePaths = (jobPost.supporting_images_url ?? []).flatMap((imageUrl) => {
-        const markerIndex = imageUrl.indexOf(bucketMarker);
-        return markerIndex < 0 ? [] : [decodeURIComponent(imageUrl.slice(markerIndex + bucketMarker.length))];
+      const { error } = await getSupabaseClient().rpc("archive_job_post", {
+        p_job_post_id: jobPost.job_post_id,
       });
-      if (imagePaths.length > 0) {
-        const { error: imageError } = await supabase.storage.from("job-supporting-images").remove(imagePaths);
-        if (imageError) console.error("Failed to remove deleted job post images:", imageError);
-      }
-
+      if (error) throw error;
       setIsDeleteModalVisible(false);
       router.back();
     } catch (error) {
-      console.error("Failed to delete job post:", error);
-      setDeleteError("Could not delete this job post. Please try again.");
+      console.error("Failed to archive job post:", error);
+      setDeleteError(error instanceof Error ? error.message : "Could not archive this job post. Please try again.");
     } finally {
       setIsDeleting(false);
     }
@@ -809,6 +778,8 @@ export default function JobPostDetailScreen() {
   const status = jobPost?.job_status?.trim() || "open";
   const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
   const isOpen = status.toLowerCase() === "open";
+  const isArchivable = !isWorkerView &&
+    ["declined", "closed", "completed"].includes(status.toLowerCase());
   const proposalCostEstimate = getProposalPointCost(
     jobPost?.budget ?? null,
     jobPost?.hiring_option ?? "talent",
@@ -934,16 +905,17 @@ export default function JobPostDetailScreen() {
                 </TouchableOpacity>
               )}
               {proposals.length === 0 && (
-                <>
-                  <TouchableOpacity
-                    style={styles.headerActionButton}
-                    onPress={() => router.push({ pathname: "/jobs", params: { jobPostId: jobPost.job_post_id } } as never)}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Edit job post"
-                  >
-                    <Pencil size={16} color={TEXT_MUTED} />
-                  </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.headerActionButton}
+                  onPress={() => router.push({ pathname: "/jobs", params: { jobPostId: jobPost.job_post_id } } as never)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit job post"
+                >
+                  <Pencil size={16} color={TEXT_MUTED} />
+                </TouchableOpacity>
+              )}
+              {isArchivable && (
                   <TouchableOpacity
                     style={[styles.headerActionButton, styles.deleteActionButton]}
                     onPress={() => {
@@ -952,11 +924,10 @@ export default function JobPostDetailScreen() {
                     }}
                     activeOpacity={0.8}
                     accessibilityRole="button"
-                    accessibilityLabel="Delete job post"
+                    accessibilityLabel="Archive job post"
                   >
                     <Trash2 size={16} color="#C83E3E" />
                   </TouchableOpacity>
-                </>
               )}
             </View>
           )}
@@ -1365,9 +1336,9 @@ export default function JobPostDetailScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.deleteModal}>
             <View style={styles.modalIcon}><Trash2 size={21} color="#C83E3E" /></View>
-            <Text style={styles.modalTitle}>{deleteError ? "Unable to delete job post" : "Delete job post?"}</Text>
+            <Text style={styles.modalTitle}>{deleteError ? "Unable to archive job post" : "Archive job post?"}</Text>
             <Text style={styles.modalMessage}>
-              {deleteError ?? `“${jobPost?.job_title || "Untitled job"}” will be permanently deleted.`}
+              {deleteError ?? `“${jobPost?.job_title || "Untitled job"}” will be hidden from your Job Posts list. Its details and proposals will remain saved.`}
             </Text>
             {deleteError ? (
               <TouchableOpacity
@@ -1392,12 +1363,12 @@ export default function JobPostDetailScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.modalButton, styles.modalDeleteButton]}
-                  onPress={() => { void deleteJobPost(); }}
+                  onPress={() => { void archiveJobPost(); }}
                   disabled={isDeleting}
                   activeOpacity={0.8}
                 >
                   {isDeleting ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Trash2 size={15} color="#FFFFFF" />}
-                  <Text style={styles.modalDeleteText}>{isDeleting ? "Deleting..." : "Delete"}</Text>
+                  <Text style={styles.modalDeleteText}>{isDeleting ? "Archiving..." : "Archive"}</Text>
                 </TouchableOpacity>
               </View>
             )}

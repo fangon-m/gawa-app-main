@@ -114,7 +114,13 @@ export default function MyWorkScreen({ mode }: { mode: WorkMode }) {
           .is("proposer_archived_at", null)
           .order("created_at", { ascending: false });
         if (error) throw error;
-        setProposals((data ?? []) as WorkerProposal[]);
+        setProposals(
+          ((data ?? []) as WorkerProposal[]).sort((first, second) => {
+            const statusRank = (value: ProposalStatus) =>
+              value === "pending" ? 0 : value === "countered" ? 1 : value === "accepted" ? 2 : 3;
+            return statusRank(first.status) - statusRank(second.status);
+          }),
+        );
       } else {
         const { data, error } = await supabase
           .from("job_assignments")
@@ -123,7 +129,13 @@ export default function MyWorkScreen({ mode }: { mode: WorkMode }) {
           .is("worker_hidden_at", null)
           .order("created_at", { ascending: false });
         if (error) throw error;
-        setAssignments((data ?? []) as WorkerAssignment[]);
+        setAssignments(
+          ((data ?? []) as WorkerAssignment[]).sort((first, second) => {
+            const statusRank = (value: WorkerAssignment["status"]) =>
+              value === "active" ? 0 : value === "completed" ? 2 : 1;
+            return statusRank(first.status) - statusRank(second.status);
+          }),
+        );
       }
     } catch (error) {
       console.error(`Failed to load worker ${mode}:`, error);

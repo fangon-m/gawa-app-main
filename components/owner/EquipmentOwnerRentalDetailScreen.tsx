@@ -220,7 +220,9 @@ export default function EquipmentOwnerRentalDetailScreen() {
       setEquipment(equipmentData as EquipmentDetails | null);
       setRenter(renterData as RenterDetails | null);
 
-      if (!row.delivery_address?.trim()) {
+      if (row.returned_at) {
+        setMapError(null);
+      } else if (!row.delivery_address?.trim()) {
         setMapError("No delivery address was provided for this rental.");
       } else {
         try {

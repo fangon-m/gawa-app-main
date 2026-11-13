@@ -1,8 +1,6 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -50,8 +48,6 @@ export default function JobPostsScreen() {
   const [jobPosts, setJobPosts] = useState<JobPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [jobPostToArchive, setJobPostToArchive] = useState<JobPost | null>(null);
-  const [isArchiving, setIsArchiving] = useState(false);
 
   const loadJobPosts = useCallback(async () => {
     setIsLoading(true);
@@ -111,9 +107,11 @@ export default function JobPostsScreen() {
             is_finished_and_paid: finishedAndPaidJobPostIds.has(post.job_post_id),
           }))
           .sort((first, second) => {
-            const firstIsClosed = first.job_status?.trim().toLowerCase() === "closed";
-            const secondIsClosed = second.job_status?.trim().toLowerCase() === "closed";
-            return Number(firstIsClosed) - Number(secondIsClosed);
+            const firstStatus = first.is_finished_and_paid ? "completed" : first.job_status?.trim().toLowerCase();
+            const secondStatus = second.is_finished_and_paid ? "completed" : second.job_status?.trim().toLowerCase();
+            const statusRank = (value: string | undefined) =>
+              value === "open" ? 0 : value === "completed" ? 2 : 1;
+            return statusRank(firstStatus) - statusRank(secondStatus);
           })
       );
     } catch (error) {
@@ -133,29 +131,6 @@ export default function JobPostsScreen() {
     pathname: "/client/job-posts/[jobPostId]" as never,
     params: { jobPostId },
   });
-
-  const archiveJobPost = async () => {
-    if (!jobPostToArchive) return;
-    setIsArchiving(true);
-    try {
-      const { error } = await getSupabaseClient().rpc("archive_job_post", {
-        p_job_post_id: jobPostToArchive.job_post_id,
-      });
-      if (error) throw error;
-      setJobPosts((current) =>
-        current.filter((post) => post.job_post_id !== jobPostToArchive.job_post_id),
-      );
-      setJobPostToArchive(null);
-    } catch (error) {
-      console.error("Failed to archive job post:", error);
-      Alert.alert(
-        "Could not archive job post",
-        error instanceof Error ? error.message : "Please try again.",
-      );
-    } finally {
-      setIsArchiving(false);
-    }
-  };
 
   return (
     <View style={styles.screen}>
@@ -203,13 +178,13 @@ export default function JobPostsScreen() {
             {jobPosts.map((jobPost) => {
               const status = jobPost.job_status?.trim() || "open";
               const isOpen = status.toLowerCase() === "open";
-              const isMatched = status.toLowerCase() === "closed" && !jobPost.is_finished_and_paid;
-              const isArchivable =
-                ["declined", "closed", "completed"].includes(status.toLowerCase()) ||
-                jobPost.is_finished_and_paid;
+              const isCompleted = jobPost.is_finished_and_paid || status.toLowerCase() === "completed";
+              const isMatched = status.toLowerCase() === "closed" && !isCompleted;
               const statusLabel = isMatched
                 ? "Matched"
-                : status.toLowerCase() === "closed"
+                : isCompleted
+                  ? "Completed"
+                  : status.toLowerCase() === "closed"
                   ? "Closed"
                   : status.charAt(0).toUpperCase() + status.slice(1);
               const statusBadgeStyle = isOpen
@@ -257,17 +232,6 @@ export default function JobPostsScreen() {
                       </View>
                     </Pressable>
                   </View>
-                  {isArchivable && (
-                    <TouchableOpacity
-                      style={styles.archiveButton}
-                      activeOpacity={0.75}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Archive ${jobPost.job_title ?? "job post"}`}
-                      onPress={() => setJobPostToArchive(jobPost)}
-                    >
-                      <Text style={styles.archiveButtonText}>Archive</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
               );
             })}
@@ -275,45 +239,6 @@ export default function JobPostsScreen() {
         )}
       </ScrollView>
 
-      <Modal
-        visible={jobPostToArchive !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!isArchiving) setJobPostToArchive(null);
-        }}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.confirmationModal}>
-            <Text style={styles.modalTitle}>Archive this job post?</Text>
-            <Text style={styles.modalMessage}>
-              This hides the post from your Job Posts list. The post and its proposals will remain saved.
-            </Text>
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.modalSecondaryButton}
-                activeOpacity={0.8}
-                disabled={isArchiving}
-                onPress={() => setJobPostToArchive(null)}
-              >
-                <Text style={styles.modalSecondaryText}>Keep Post</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.archiveModalButton}
-                activeOpacity={0.8}
-                disabled={isArchiving || jobPostToArchive === null}
-                onPress={() => void archiveJobPost()}
-              >
-                {isArchiving ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.archiveModalText}>Archive</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -351,17 +276,6 @@ function createStyles(scale: number) {
     footerItem: { flexDirection: "row", alignItems: "center", gap: 6 * scale },
     dateText: { color: "#E0E5EE", fontSize: 11 * scale },
     proposalCountText: { color: "#FFFFFF", fontSize: 11 * scale, fontWeight: "700" },
-    archiveButton: { alignSelf: "flex-end", marginTop: 10 * scale, paddingHorizontal: 10 * scale, paddingVertical: 5 * scale, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.12)" },
-    archiveButtonText: { color: "#E0E5EE", fontSize: 11 * scale, fontWeight: "600" },
-    modalOverlay: { flex: 1, alignItems: "center", justifyContent: "center", padding: 20 * scale, backgroundColor: "rgba(20, 24, 36, 0.45)" },
-    confirmationModal: { width: "90%", maxWidth: 380 * scale, gap: 14 * scale, padding: 22 * scale, borderRadius: 12, backgroundColor: "#FFFFFF" },
-    modalTitle: { color: "#1A1A1A", fontSize: 18 * scale, fontWeight: "800", textAlign: "center" },
-    modalMessage: { color: "#606675", fontSize: 13 * scale, lineHeight: 20 * scale, textAlign: "center" },
-    modalActions: { flexDirection: "row", gap: 8 * scale, marginTop: 4 * scale },
-    modalSecondaryButton: { flex: 1, minHeight: 50 * scale, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#D8DBE3", borderRadius: 7 },
-    modalSecondaryText: { color: "#4F5664", fontSize: 12 * scale, fontWeight: "700" },
-    archiveModalButton: { flex: 1, minHeight: 50 * scale, alignItems: "center", justifyContent: "center", borderRadius: 7, backgroundColor: "#B06D6D" },
-    archiveModalText: { color: "#FFFFFF", fontSize: 12 * scale, fontWeight: "700" },
     stateContainer: { minHeight: 220 * scale, alignItems: "center", justifyContent: "center", padding: 22 * scale },
     stateTitle: { color: TEXT_DARK, fontSize: 17 * scale, fontWeight: "700", textAlign: "center", marginTop: 12 * scale },
     stateText: { color: TEXT_MUTED, fontSize: 13 * scale, lineHeight: 19 * scale, textAlign: "center", marginTop: 6 * scale },

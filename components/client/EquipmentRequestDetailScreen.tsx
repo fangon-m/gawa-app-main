@@ -92,6 +92,7 @@ type EquipmentRequest = {
   rental_started_at: string | null;
   rental_due_at: string | null;
   returned_at: string | null;
+  requester_archived_at: string | null;
   has_rated_equipment?: boolean;
   has_rated_equipment_owner?: boolean;
   owner_location_latitude: number | null;
@@ -202,6 +203,9 @@ export default function EquipmentRequestDetailScreen() {
   const [isCancelRentalVisible, setIsCancelRentalVisible] = useState(false);
   const [isCancellingRental, setIsCancellingRental] = useState(false);
   const [cancelRentalError, setCancelRentalError] = useState<string | null>(null);
+  const [isArchiveVisible, setIsArchiveVisible] = useState(false);
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [isDepositPaymentVisible, setIsDepositPaymentVisible] = useState(false);
   const [selectedDepositPaymentMethod, setSelectedDepositPaymentMethod] = useState<typeof SECURITY_DEPOSIT_PAYMENT_METHODS[number]>("GCash");
   const [isPayingDeposit, setIsPayingDeposit] = useState(false);
@@ -240,7 +244,7 @@ export default function EquipmentRequestDetailScreen() {
 
       const { data, error } = await supabase
         .from("equipment_requests")
-        .select("request_id, listing_id, requester_id, owner_id, requested_start_date, requested_end_date, delivery_address, rental_period, total_price, approved_at, security_deposit_paid, security_deposit_payment_method, security_deposit_paid_at, out_for_delivery_at, owner_confirmed_handover_at, renter_confirmed_delivery_at, rental_started_at, rental_due_at, returned_at, owner_location_latitude, owner_location_longitude, owner_location_updated_at, request_status, created_at")
+        .select("request_id, listing_id, requester_id, owner_id, requested_start_date, requested_end_date, delivery_address, rental_period, total_price, approved_at, security_deposit_paid, security_deposit_payment_method, security_deposit_paid_at, out_for_delivery_at, owner_confirmed_handover_at, renter_confirmed_delivery_at, rental_started_at, rental_due_at, returned_at, owner_location_latitude, owner_location_longitude, owner_location_updated_at, request_status, created_at, requester_archived_at")
         .eq("request_id", requestId)
         .or(`requester_id.eq.${user.id},owner_id.eq.${user.id}`)
         .maybeSingle();
@@ -299,7 +303,11 @@ export default function EquipmentRequestDetailScreen() {
           : { latitude: row.owner_location_latitude, longitude: row.owner_location_longitude },
       );
       setOwnerLocationUpdatedAt(row.owner_location_updated_at);
-      if (!row.delivery_address?.trim()) {
+      const isClosedRecord = row.request_status !== "pending"
+        && row.request_status !== "approved" || Boolean(row.returned_at);
+      if (isClosedRecord) {
+        setMapLocationError(null);
+      } else if (!row.delivery_address?.trim()) {
         setMapLocationError("No delivery address was provided for this rental.");
       } else {
         try {
@@ -796,6 +804,30 @@ export default function EquipmentRequestDetailScreen() {
       : request?.out_for_delivery_at
         ? "Out for Delivery"
         : "Preparing";
+  const isArchivable = Boolean(
+    request
+      && !isOwnerView
+      && (request.request_status !== "pending"
+        && request.request_status !== "approved" || request.returned_at),
+  );
+  const archiveRequest = async () => {
+    if (!request) return;
+    setIsArchiving(true);
+    setArchiveError(null);
+    try {
+      const { error } = await getSupabaseClient().rpc("archive_equipment_request", {
+        p_request_id: request.request_id,
+      });
+      if (error) throw error;
+      setIsArchiveVisible(false);
+      router.back();
+    } catch (error) {
+      console.error("Failed to archive equipment request:", error);
+      setArchiveError(error instanceof Error ? error.message : "Could not archive this request. Please try again.");
+    } finally {
+      setIsArchiving(false);
+    }
+  };
   const ownerAddress = [
     request?.owner?.complete_address,
     request?.owner?.barangay,
@@ -812,6 +844,20 @@ export default function EquipmentRequestDetailScreen() {
             <ArrowLeft size={18} color={TEXT_DARK} />
           </TouchableOpacity>
           <Text style={styles.title}>{isRentalView ? "Rental Details" : "Request Details"}</Text>
+          {isArchivable && (
+            <TouchableOpacity
+              style={styles.archiveIconButton}
+              onPress={() => {
+                setArchiveError(null);
+                setIsArchiveVisible(true);
+              }}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={`Archive ${isRentalView ? "rental" : "request"}`}
+            >
+              <Trash2 size={15} color="#B06D6D" />
+            </TouchableOpacity>
+          )}
         </View>
 
         {isLoading ? (
@@ -1286,6 +1332,56 @@ export default function EquipmentRequestDetailScreen() {
         )}
       </ScrollView>
 
+      <Modal
+        visible={isArchiveVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isArchiving) setIsArchiveVisible(false);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.archiveModal}>
+            <Text style={styles.modalTitle}>{archiveError ? "Unable To Archive" : `Archive this ${isRentalView ? "rental" : "request"}?`}</Text>
+            <Text style={styles.modalMessage}>
+              {archiveError ?? `This ${isRentalView ? "rental" : "request"} will be hidden from your list. Its information will remain saved.`}
+            </Text>
+            {archiveError ? (
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalCancelButton]}
+                onPress={() => {
+                  setIsArchiveVisible(false);
+                  setArchiveError(null);
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalCancelText}>Close</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.archiveModalActions}>
+                <TouchableOpacity
+                  style={styles.modalSecondaryButton}
+                  onPress={() => setIsArchiveVisible(false)}
+                  disabled={isArchiving}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.modalSecondaryText}>Keep {isRentalView ? "Rental" : "Request"}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.archiveModalButton}
+                  onPress={() => { void archiveRequest(); }}
+                  disabled={isArchiving}
+                  activeOpacity={0.8}
+                >
+                  {isArchiving && <ActivityIndicator size="small" color="#FFFFFF" />}
+                  <Text style={styles.modalPrimaryText}>{isArchiving ? "Archiving..." : "Archive"}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={isEditVisible} transparent animationType="fade" onRequestClose={() => { if (!isSaving) setIsEditVisible(false); }}>
         <View style={styles.modalOverlay}>
           <View style={styles.editModal}>
@@ -1644,6 +1740,7 @@ function createStyles(scale: number) {
     card: { borderWidth: 1, borderColor: BORDER, borderRadius: 10, padding: 15 * scale },
     cardHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 * scale },
     requestHeaderActions: { flexDirection: "row", alignItems: "center", gap: 6 * scale },
+    archiveIconButton: { width: 28, minHeight: 28, alignItems: "center", justifyContent: "center", paddingHorizontal: 0, backgroundColor: "transparent" },
     cardTitle: { flex: 1, color: TEXT_DARK, fontSize: 17 * scale, lineHeight: 22 * scale, fontWeight: "700" },
     statusBadge: { borderRadius: 6, paddingHorizontal: 9 * scale, paddingVertical: 4 * scale },
     pendingBadge: { backgroundColor: "#FFF3E7" },
@@ -1745,6 +1842,11 @@ function createStyles(scale: number) {
     editUseAddressText: { color: TEXT_DARK, fontSize: 12 * scale, fontWeight: "600" },
     modalError: { color: "#C83E3E", fontSize: 12 * scale, lineHeight: 17 * scale, marginTop: 12 * scale },
     modalActions: { flexDirection: "row", justifyContent: "center", gap: 10 * scale, marginTop: 20 * scale },
+    archiveModal: { width: "90%", maxWidth: 380 * scale, alignItems: "stretch", gap: 14 * scale, marginHorizontal: 20 * scale, padding: 22 * scale, borderRadius: 12, backgroundColor: "#FFFFFF" },
+    archiveModalActions: { flexDirection: "row", gap: 8 * scale, width: "100%", marginTop: 4 * scale },
+    modalSecondaryButton: { flex: 1, minHeight: 42 * scale, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#D8DBE3", borderRadius: 7 },
+    modalSecondaryText: { color: "#344563", fontSize: 12 * scale, fontWeight: "700" },
+    archiveModalButton: { flex: 1, minHeight: 50 * scale, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 * scale, borderRadius: 7, backgroundColor: "#B06D6D" },
     modalButton: { minHeight: 42 * scale, minWidth: 145 * scale, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 * scale, borderRadius: 8, paddingHorizontal: 14 * scale },
     modalCancelButton: { borderWidth: 1, borderColor: BORDER, backgroundColor: "#FFFFFF" },
     modalCancelText: { color: TEXT_DARK, fontSize: 12 * scale, fontWeight: "600" },

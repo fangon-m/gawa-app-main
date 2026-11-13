@@ -247,7 +247,13 @@ export default function JobMatchesScreen() {
           (request) => request.assignment_id === row.assignment_id,
         ) as PaymentRequest[],
       }));
-      setMatches(loadedMatches);
+      setMatches(
+        loadedMatches.sort((first, second) => {
+          const statusRank = (value: Match["status"]) =>
+            value === "active" ? 0 : value === "completed" ? 2 : 1;
+          return statusRank(first.status) - statusRank(second.status);
+        }),
+      );
       setSelectedMatch((current) =>
         current
           ? (loadedMatches.find(

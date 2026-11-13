@@ -30,6 +30,7 @@ type EquipmentRequest = {
   renter_confirmed_delivery_at: string | null;
   rental_due_at: string | null;
   returned_at: string | null;
+  requester_archived_at: string | null;
   created_at: string;
   equipment_name: string;
 };
@@ -74,8 +75,9 @@ export default function EquipmentRequestsScreen({ mode = "requests" }: { mode?: 
 
       const { data, error } = await supabase
         .from("equipment_requests")
-        .select("request_id, listing_id, requested_start_date, requested_end_date, request_status, security_deposit_paid, out_for_delivery_at, owner_confirmed_handover_at, renter_confirmed_delivery_at, rental_due_at, returned_at, created_at")
+        .select("request_id, listing_id, requested_start_date, requested_end_date, request_status, security_deposit_paid, out_for_delivery_at, owner_confirmed_handover_at, renter_confirmed_delivery_at, rental_due_at, returned_at, created_at, requester_archived_at")
         .eq("requester_id", user.id)
+        .is("requester_archived_at", null)
         .order("created_at", { ascending: false });
       if (error) throw error;
 
