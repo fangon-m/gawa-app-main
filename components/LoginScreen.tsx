@@ -1,9 +1,9 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useState } from "react";
 import { router } from "expo-router";
+import * as Linking from "expo-linking";
+import { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Dimensions,
   Image,
   KeyboardAvoidingView,
@@ -49,7 +49,10 @@ const ROLE_ROUTES: Record<string, string> = {
 };
 
 function normalizeRole(role: string | null | undefined): string | undefined {
-  const normalized = role?.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const normalized = role
+    ?.trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
   return normalized || undefined;
 }
 
@@ -103,7 +106,9 @@ function formatAuthError(error: unknown, fallback: string) {
 
     const extras = [
       typeof typedError.code === "string" ? `code: ${typedError.code}` : "",
-      typeof typedError.status === "number" ? `status: ${typedError.status}` : "",
+      typeof typedError.status === "number"
+        ? `status: ${typedError.status}`
+        : "",
       typeof typedError.hint === "string" ? `hint: ${typedError.hint}` : "",
     ].filter(Boolean);
 
@@ -113,7 +118,7 @@ function formatAuthError(error: unknown, fallback: string) {
   return fallback;
 }
 
-function formatRecoverySendError(error: unknown) {
+function formatRecoverySendError(error: unknown, method: Method) {
   if (
     error &&
     typeof error === "object" &&
@@ -131,6 +136,12 @@ function formatRecoverySendError(error: unknown) {
 
     if (status === 0) {
       return `The request did not reach Supabase Auth: ${details}. Check the device's internet connection, VPN, or DNS settings, then try again.`;
+    }
+
+    if (status === 500) {
+      return method === "email"
+        ? "Supabase Auth could not send the recovery email (HTTP 500). Verify the Brevo SMTP host, port, username, password, sender address, and sender-domain verification in Supabase Auth SMTP settings."
+        : "Supabase Auth could not send the recovery SMS (HTTP 500). Verify the Vonage credentials, sender ID, SMS credits, and Philippine destination support.";
     }
 
     if (status !== undefined) {
@@ -166,9 +177,10 @@ export default function LoginScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [isArchivedModalVisible, setIsArchivedModalVisible] = useState(false);
   const [isRecoveryModalVisible, setIsRecoveryModalVisible] = useState(false);
   const [recoveryStage, setRecoveryStage] = useState<
-    "contact" | "code" | "password" | "success"
+    "contact" | "code" | "password" | "success" | "email-sent"
   >("contact");
   const [recoveryMethod, setRecoveryMethod] = useState<Method>("phone");
   const [recoveryContact, setRecoveryContact] = useState("");
@@ -178,7 +190,6 @@ export default function LoginScreen({
   const [recoveryError, setRecoveryError] = useState("");
   const [recoveryMessage, setRecoveryMessage] = useState("");
   const [isRecoveryProcessing, setIsRecoveryProcessing] = useState(false);
-  const [recoveredUserId, setRecoveredUserId] = useState("");
 
   const trimmedEmail = email.trim();
   const normalizedPhone = normalizePhoneNumber(phone);
@@ -199,42 +210,59 @@ export default function LoginScreen({
       : recoveryContact.replace(/\D/g, "").length >= 10;
 
   const openRecoveryModal = () => {
-    setRecoveryMethod(method);
-    setRecoveryContact(method === "email" ? email.trim() : phone);
+    setRecoveryMethod("email");
+    setRecoveryContact(email.trim());
     setRecoveryCode("");
     setNewPassword("");
     setConfirmNewPassword("");
     setRecoveryError("");
     setRecoveryMessage("");
-    setRecoveredUserId("");
     setRecoveryStage("contact");
     setIsRecoveryModalVisible(true);
   };
 
+  const isArchivedContact = async () => {
+    const supabase = getSupabaseClient();
+    const contactColumn = method === "email" ? "email" : "phone";
+    const contactValue = method === "email" ? trimmedEmail : normalizedPhone;
+    const { data, error } = await supabase
+      .from("users_table")
+      .select("is_archived")
+      .eq(contactColumn, contactValue)
+      .limit(1);
+
+    if (error) throw error;
+    if (data?.[0]?.is_archived !== true) return false;
+
+    setErrorMessage("");
+    setIsArchivedModalVisible(true);
+    return true;
+  };
+
   // Looks up users_table.role for the signed-in user and routes into
   // that role's Expo Router group (e.g. app/(client)/_layout.tsx).
-const routeByRole = async (userId: string) => {
-  const supabase = getSupabaseClient();
+  const routeByRole = async (userId: string) => {
+    const supabase = getSupabaseClient();
 
-  console.log("🔍 Running profile lookup for UID:", userId);
+    console.log("🔍 Running profile lookup for UID:", userId);
 
-  // Query without the 'as any' wrapper to see if your client library catches anything
-  const { data, error } = await supabase
-    .from("users_table")
-    .select("role")
-    .eq("id", userId)
-    .maybeSingle();
+    // Query without the 'as any' wrapper to see if your client library catches anything
+    const { data, error } = await supabase
+      .from("users_table")
+      .select("role")
+      .eq("id", userId)
+      .maybeSingle();
 
-  if (error) {
-    console.error("❌ Supabase Database Error Details:", error);
-    throw error;
-  }
+    if (error) {
+      console.error("❌ Supabase Database Error Details:", error);
+      throw error;
+    }
 
-  console.log("📦 Supabase Returned Data Payload:", data);
+    console.log("📦 Supabase Returned Data Payload:", data);
 
-  if (!data) {
+    if (!data) {
       throw new Error(
-        `Profile not found. Verification details:\nAuthenticated UID: ${userId}\nDatabase check failed. Verify your table's RLS policies.`
+        `Profile not found. Verification details:\nAuthenticated UID: ${userId}\nDatabase check failed. Verify your table's RLS policies.`,
       );
     }
 
@@ -243,11 +271,13 @@ const routeByRole = async (userId: string) => {
 
     const role = profile?.role;
     const normalizedRole = normalizeRole(role);
-    const destination = normalizedRole ? ROLE_ROUTES[normalizedRole] : undefined;
+    const destination = normalizedRole
+      ? ROLE_ROUTES[normalizedRole]
+      : undefined;
 
     if (!destination) {
       throw new Error(
-        `No route configured for role "${role ?? "unknown"}". Check ROLE_ROUTES mapping.`
+        `No route configured for role "${role ?? "unknown"}". Check ROLE_ROUTES mapping.`,
       );
     }
 
@@ -269,16 +299,24 @@ const routeByRole = async (userId: string) => {
     setRecoveryMessage("");
     try {
       const supabase = getSupabaseClient();
-      const { error } =
-        recoveryMethod === "email"
-          ? await supabase.auth.signInWithOtp({
-              email: recoveryAddress,
-              options: { shouldCreateUser: false },
-            })
-          : await supabase.auth.signInWithOtp({
-              phone: recoveryAddress,
-              options: { shouldCreateUser: false },
-            });
+      if (recoveryMethod === "email") {
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          recoveryAddress,
+          { redirectTo: Linking.createURL("reset-password") },
+        );
+        if (error) throw error;
+
+        setRecoveryStage("email-sent");
+        setRecoveryMessage(
+          "A password reset link was sent. Open it on this device to choose a new password.",
+        );
+        return;
+      }
+
+      const { error } = await supabase.auth.signInWithOtp({
+        phone: recoveryAddress,
+        options: { shouldCreateUser: false },
+      });
 
       if (error) throw error;
 
@@ -289,7 +327,7 @@ const routeByRole = async (userId: string) => {
       );
     } catch (error) {
       console.error("Failed to send password recovery code:", error);
-      setRecoveryError(formatRecoverySendError(error));
+      setRecoveryError(formatRecoverySendError(error, recoveryMethod));
     } finally {
       setIsRecoveryProcessing(false);
     }
@@ -319,13 +357,30 @@ const routeByRole = async (userId: string) => {
             });
 
       if (error) throw error;
-      if (!data.user) throw new Error("Verification did not return an account session.");
+      const session =
+        data.session ??
+        (
+          await supabase.auth.getSession()
+        ).data.session;
+      if (!data.user || !session) {
+        throw new Error("Verification did not return an account session.");
+      }
+      const verifiedContact =
+        recoveryMethod === "email"
+          ? data.user.email?.trim().toLowerCase()
+          : normalizePhoneNumber(data.user.phone ?? "");
+      if (verifiedContact !== recoveryAddress) {
+        await supabase.auth.signOut({ scope: "local" });
+        throw new Error("The code does not match the account you entered.");
+      }
 
       setRecoveryStage("password");
       setRecoveryMessage("");
     } catch (error) {
       console.error("Password recovery code verification failed:", error);
-      setRecoveryError(formatAuthError(error, "Invalid or expired code. Please try again."));
+      setRecoveryError(
+        formatAuthError(error, "Invalid or expired code. Please try again."),
+      );
     } finally {
       setIsRecoveryProcessing(false);
     }
@@ -344,13 +399,26 @@ const routeByRole = async (userId: string) => {
     setIsRecoveryProcessing(true);
     setRecoveryError("");
     try {
-      const { data, error } = await getSupabaseClient().auth.updateUser({
+      const supabase = getSupabaseClient();
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+      if (!session) {
+        throw new Error(
+          "Your recovery session has expired. Request a new verification code and try again.",
+        );
+      }
+
+      const { data, error } = await supabase.auth.updateUser({
         password: newPassword,
       });
       if (error) throw error;
-      if (!data.user) throw new Error("Your password was not updated. Please try again.");
+      if (!data.user)
+        throw new Error("Your password was not updated. Please try again.");
 
-      setRecoveredUserId(data.user.id);
       setNewPassword("");
       setConfirmNewPassword("");
       setRecoveryStage("success");
@@ -358,7 +426,10 @@ const routeByRole = async (userId: string) => {
     } catch (error) {
       console.error("Failed to update recovered password:", error);
       setRecoveryError(
-        formatAuthError(error, "Could not update your password. Please try again."),
+        formatAuthError(
+          error,
+          "Could not update your password. Please try again.",
+        ),
       );
     } finally {
       setIsRecoveryProcessing(false);
@@ -376,7 +447,10 @@ const routeByRole = async (userId: string) => {
       } catch (error) {
         console.error("Failed to close password recovery session:", error);
         setRecoveryError(
-          formatAuthError(error, "Could not safely close the recovery session."),
+          formatAuthError(
+            error,
+            "Could not safely close the recovery session.",
+          ),
         );
         setIsRecoveryProcessing(false);
         return;
@@ -390,23 +464,21 @@ const routeByRole = async (userId: string) => {
   };
 
   const continueAfterRecovery = async () => {
-    if (!recoveredUserId) return;
-
     setIsRecoveryProcessing(true);
     setRecoveryError("");
     try {
-      if (await enforceUserSuspension(recoveredUserId)) {
-        setIsRecoveryModalVisible(false);
-        return;
-      }
-
+      const { error } = await getSupabaseClient().auth.signOut({ scope: "local" });
+      if (error) throw error;
       setIsRecoveryModalVisible(false);
-      await routeByRole(recoveredUserId);
+      setRecoveryStage("contact");
+      setRecoveryContact("");
+      setRecoveryCode("");
+      setRecoveryMessage("Password changed. Sign in with your new password.");
     } catch (error) {
-      console.error("Failed to continue after password reset:", error);
+      console.error("Failed to finish password recovery:", error);
       setIsRecoveryModalVisible(true);
       setRecoveryError(
-        `Password updated, but we could not open your account. ${formatAuthError(error, "Please try signing in.")}`,
+        `Password updated, but we could not close the recovery session. ${formatAuthError(error, "Please sign in again.")}`,
       );
     } finally {
       setIsRecoveryProcessing(false);
@@ -423,6 +495,7 @@ const routeByRole = async (userId: string) => {
 
     try {
       const supabase = getSupabaseClient();
+      if (await isArchivedContact()) return;
 
       if (method === "email") {
         const result = await supabase.auth.signInWithPassword({
@@ -444,25 +517,24 @@ const routeByRole = async (userId: string) => {
         await onSubmit({ method, contact, password: password.trim() });
         await routeByRole(user.id);
       } else {
-        // NOTE: signInWithOtp only *sends* a code — it does not establish a
-        // session. Phone login needs a verify-code step (like the signup
-        // flow's VerifyFlow) before there's a user to look up a role for.
-        // Wire that up before relying on phone login in production.
-        const result = await supabase.auth.signInWithOtp({
+        const result = await supabase.auth.signInWithPassword({
           phone: normalizedPhone,
-          options: { shouldCreateUser: false },
+          password: password.trim(),
         });
 
         if (result.error) {
           throw result.error;
         }
 
-        await onSubmit({ method, contact, password: password.trim() });
+        const user = result.data.user;
+        if (!user) {
+          throw new Error("Signed in, but no user session was returned.");
+        }
 
-        Alert.alert(
-          "Verification code sent",
-          "Phone login requires entering the code we just sent — this screen doesn't have that step wired up yet.",
-        );
+        if (await enforceUserSuspension(user.id)) return;
+
+        await onSubmit({ method, contact, password: password.trim() });
+        await routeByRole(user.id);
       }
     } catch (error) {
       console.error("Login failed:", error);
@@ -490,11 +562,16 @@ const routeByRole = async (userId: string) => {
 
         <Text style={styles.heading}>Sign In</Text>
 
-        {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
+        {errorMessage ? (
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        ) : null}
 
         <View style={styles.methodToggle}>
           <TouchableOpacity
-            style={[styles.methodTab, method === "phone" && styles.methodTabActive]}
+            style={[
+              styles.methodTab,
+              method === "phone" && styles.methodTabActive,
+            ]}
             onPress={() => setMethod("phone")}
             activeOpacity={0.8}
           >
@@ -509,7 +586,10 @@ const routeByRole = async (userId: string) => {
           </TouchableOpacity>
           <View style={styles.methodDivider} />
           <TouchableOpacity
-            style={[styles.methodTab, method === "email" && styles.methodTabActive]}
+            style={[
+              styles.methodTab,
+              method === "email" && styles.methodTabActive,
+            ]}
             onPress={() => setMethod("email")}
             activeOpacity={0.8}
           >
@@ -579,7 +659,10 @@ const routeByRole = async (userId: string) => {
         </View>
 
         <TouchableOpacity
-          style={[styles.submitBtn, (!isValid || isProcessing) && styles.submitBtnDisabled]}
+          style={[
+            styles.submitBtn,
+            (!isValid || isProcessing) && styles.submitBtnDisabled,
+          ]}
           onPress={handleSubmit}
           activeOpacity={isValid && !isProcessing ? 0.85 : 1}
           disabled={!isValid || isProcessing}
@@ -603,7 +686,9 @@ const routeByRole = async (userId: string) => {
           onPress={onSignUp}
           activeOpacity={0.6}
         >
-          <Text style={styles.signUpPrompt}>Don&apos;t have an account yet? </Text>
+          <Text style={styles.signUpPrompt}>
+            Don&apos;t have an account yet?{" "}
+          </Text>
           <Text style={styles.signUpLink}>Sign Up Here</Text>
         </TouchableOpacity>
 
@@ -626,235 +711,288 @@ const routeByRole = async (userId: string) => {
             style={styles.recoveryKeyboard}
             behavior={Platform.OS === "ios" ? "padding" : "height"}
           >
-          <View style={styles.recoveryCard}>
-            <View style={styles.recoveryHeader}>
-              <Text style={styles.recoveryTitle}>
-                {recoveryStage === "success" ? "Password updated" : "Reset Password"}
-              </Text>
-              <TouchableOpacity
-                onPress={() => void closeRecoveryModal()}
-                disabled={isRecoveryProcessing}
-                accessibilityRole="button"
-                accessibilityLabel="Close password reset"
-              >
-                <MaterialCommunityIcons name="close" size={24} color={NAVY} />
-              </TouchableOpacity>
-            </View>
-
-            {recoveryStage === "contact" ? (
-              <>
-                <Text style={styles.recoveryDescription}>
-                  Enter the email or phone number linked to your account.
+            <View style={styles.recoveryCard}>
+              <View style={styles.recoveryHeader}>
+                <Text style={styles.recoveryTitle}>
+                  {recoveryStage === "success"
+                    ? "Password updated"
+                    : recoveryStage === "email-sent"
+                      ? "Check your email"
+                    : "Reset Password"}
                 </Text>
-                <View style={styles.recoveryMethodToggle}>
-                  {(["phone", "email"] as const).map((option) => (
-                    <TouchableOpacity
-                      key={option}
-                      style={[
-                        styles.recoveryMethodTab,
-                        recoveryMethod === option && styles.recoveryMethodTabActive,
-                      ]}
-                      onPress={() => {
-                        setRecoveryMethod(option);
-                        setRecoveryContact("");
-                        setRecoveryError("");
-                      }}
-                      disabled={isRecoveryProcessing}
-                    >
-                      <Text
-                        style={[
-                          styles.recoveryMethodText,
-                          recoveryMethod === option && styles.recoveryMethodTextActive,
-                        ]}
-                      >
-                        {option === "phone" ? "Phone" : "Email"}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                <TouchableOpacity
+                  onPress={() => void closeRecoveryModal()}
+                  disabled={isRecoveryProcessing}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close password reset"
+                >
+                  <MaterialCommunityIcons name="close" size={24} color={NAVY} />
+                </TouchableOpacity>
+              </View>
 
-                {recoveryMethod === "phone" ? (
-                  <View style={styles.recoveryPhoneRow}>
-                    <Text style={styles.recoveryCountryCode}>🇵🇭 +63</Text>
+              {recoveryStage === "contact" ? (
+                <>
+                  <Text style={styles.recoveryDescription}>
+                      Enter the email linked to your account. Email recovery uses Brevo.
+                  </Text>
+                  <View style={styles.recoveryMethodToggle}>
+                    {(["phone", "email"] as const).map((option) => (
+                      <TouchableOpacity
+                        key={option}
+                        style={[
+                          styles.recoveryMethodTab,
+                          recoveryMethod === option &&
+                            styles.recoveryMethodTabActive,
+                        ]}
+                        onPress={() => {
+                          setRecoveryMethod(option);
+                          setRecoveryContact("");
+                          setRecoveryError("");
+                        }}
+                        disabled={isRecoveryProcessing}
+                      >
+                        <Text
+                          style={[
+                            styles.recoveryMethodText,
+                            recoveryMethod === option &&
+                              styles.recoveryMethodTextActive,
+                          ]}
+                        >
+                          {option === "phone" ? "Phone" : "Email"}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {recoveryMethod === "phone" ? (
+                    <View style={styles.recoveryPhoneRow}>
+                      <Text style={styles.recoveryCountryCode}>🇵🇭 +63</Text>
+                      <TextInput
+                        style={[
+                          styles.recoveryInput,
+                          styles.recoveryPhoneInput,
+                        ]}
+                        value={recoveryContact}
+                        onChangeText={(value) =>
+                          setRecoveryContact(
+                            value.replace(/\D/g, "").slice(0, 10),
+                          )
+                        }
+                        placeholder="Enter your number"
+                        placeholderTextColor="#A9B0C4"
+                        keyboardType="phone-pad"
+                        maxLength={10}
+                        editable={!isRecoveryProcessing}
+                      />
+                    </View>
+                  ) : (
                     <TextInput
-                      style={[styles.recoveryInput, styles.recoveryPhoneInput]}
+                      style={styles.recoveryInput}
                       value={recoveryContact}
-                      onChangeText={(value) =>
-                        setRecoveryContact(value.replace(/\D/g, "").slice(0, 10))
-                      }
-                      placeholder="Enter your number"
+                      onChangeText={setRecoveryContact}
+                      placeholder="Email address"
                       placeholderTextColor="#A9B0C4"
-                      keyboardType="phone-pad"
-                      maxLength={10}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
                       editable={!isRecoveryProcessing}
                     />
-                  </View>
-                ) : (
+                  )}
+
+                  <TouchableOpacity
+                    style={[
+                      styles.recoveryPrimaryButton,
+                      (!recoveryContactIsValid || isRecoveryProcessing) &&
+                        styles.recoveryButtonDisabled,
+                    ]}
+                    onPress={() => void sendRecoveryCode()}
+                    disabled={!recoveryContactIsValid || isRecoveryProcessing}
+                    activeOpacity={0.85}
+                  >
+                    {isRecoveryProcessing ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.recoveryPrimaryButtonText}>
+                        Send Confirmation Code
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </>
+              ) : null}
+
+              {recoveryStage === "email-sent" ? (
+                <TouchableOpacity
+                  style={styles.recoveryPrimaryButton}
+                  onPress={() => void closeRecoveryModal()}
+                  disabled={isRecoveryProcessing}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.recoveryPrimaryButtonText}>Close</Text>
+                </TouchableOpacity>
+              ) : null}
+
+              {recoveryStage === "code" ? (
+                <>
+                  <Text style={styles.recoveryDescription}>
+                    Enter the 6-digit code sent to your{" "}
+                    {recoveryMethod === "email" ? "email" : "phone"}.
+                  </Text>
                   <TextInput
                     style={styles.recoveryInput}
-                    value={recoveryContact}
-                    onChangeText={setRecoveryContact}
-                    placeholder="Email address"
+                    value={recoveryCode}
+                    onChangeText={(value) =>
+                      setRecoveryCode(value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    placeholder="6-digit code"
                     placeholderTextColor="#A9B0C4"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoCorrect={false}
+                    keyboardType="number-pad"
+                    maxLength={6}
                     editable={!isRecoveryProcessing}
                   />
-                )}
-
-                <TouchableOpacity
-                  style={[
-                    styles.recoveryPrimaryButton,
-                    (!recoveryContactIsValid || isRecoveryProcessing) &&
-                      styles.recoveryButtonDisabled,
-                  ]}
-                  onPress={() => void sendRecoveryCode()}
-                  disabled={!recoveryContactIsValid || isRecoveryProcessing}
-                  activeOpacity={0.85}
-                >
-                  {isRecoveryProcessing ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.recoveryPrimaryButtonText}>
-                      Send Confirmation Code
+                  <TouchableOpacity
+                    style={[
+                      styles.recoveryPrimaryButton,
+                      (recoveryCode.length !== 6 || isRecoveryProcessing) &&
+                        styles.recoveryButtonDisabled,
+                    ]}
+                    onPress={() => void verifyRecoveryCode()}
+                    disabled={recoveryCode.length !== 6 || isRecoveryProcessing}
+                    activeOpacity={0.85}
+                  >
+                    {isRecoveryProcessing ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.recoveryPrimaryButtonText}>
+                        Verify Code
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.recoverySecondaryAction}
+                    onPress={() => void sendRecoveryCode()}
+                    disabled={isRecoveryProcessing}
+                  >
+                    <Text style={styles.recoverySecondaryText}>
+                      Resend code
                     </Text>
-                  )}
-                </TouchableOpacity>
-              </>
-            ) : null}
-
-            {recoveryStage === "code" ? (
-              <>
-                <Text style={styles.recoveryDescription}>
-                  Enter the 6-digit code sent to your{" "}
-                  {recoveryMethod === "email" ? "email" : "phone"}.
-                </Text>
-                <TextInput
-                  style={styles.recoveryInput}
-                  value={recoveryCode}
-                  onChangeText={(value) =>
-                    setRecoveryCode(value.replace(/\D/g, "").slice(0, 6))
-                  }
-                  placeholder="6-digit code"
-                  placeholderTextColor="#A9B0C4"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  editable={!isRecoveryProcessing}
-                />
-                <TouchableOpacity
-                  style={[
-                    styles.recoveryPrimaryButton,
-                    (recoveryCode.length !== 6 || isRecoveryProcessing) &&
-                      styles.recoveryButtonDisabled,
-                  ]}
-                  onPress={() => void verifyRecoveryCode()}
-                  disabled={recoveryCode.length !== 6 || isRecoveryProcessing}
-                  activeOpacity={0.85}
-                >
-                  {isRecoveryProcessing ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.recoveryPrimaryButtonText}>Verify Code</Text>
-                  )}
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.recoverySecondaryAction}
-                  onPress={() => void sendRecoveryCode()}
-                  disabled={isRecoveryProcessing}
-                >
-                  <Text style={styles.recoverySecondaryText}>Resend code</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.recoverySecondaryAction}
-                  onPress={() => {
-                    setRecoveryStage("contact");
-                    setRecoveryMessage("");
-                    setRecoveryError("");
-                  }}
-                  disabled={isRecoveryProcessing}
-                >
-                  <Text style={styles.recoverySecondaryText}>Change contact</Text>
-                </TouchableOpacity>
-              </>
-            ) : null}
-
-            {recoveryStage === "password" ? (
-              <>
-                <Text style={styles.recoveryDescription}>
-                  Choose a new password with at least 8 characters.
-                </Text>
-                <TextInput
-                  style={styles.recoveryInput}
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  placeholder="New password"
-                  placeholderTextColor="#A9B0C4"
-                  secureTextEntry
-                  autoCapitalize="none"
-                  editable={!isRecoveryProcessing}
-                />
-                <TextInput
-                  style={styles.recoveryInput}
-                  value={confirmNewPassword}
-                  onChangeText={setConfirmNewPassword}
-                  placeholder="Confirm new password"
-                  placeholderTextColor="#A9B0C4"
-                  secureTextEntry
-                  autoCapitalize="none"
-                  editable={!isRecoveryProcessing}
-                />
-                <TouchableOpacity
-                  style={[
-                    styles.recoveryPrimaryButton,
-                    isRecoveryProcessing && styles.recoveryButtonDisabled,
-                  ]}
-                  onPress={() => void updateRecoveredPassword()}
-                  disabled={isRecoveryProcessing}
-                  activeOpacity={0.85}
-                >
-                  {isRecoveryProcessing ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.recoveryPrimaryButtonText}>
-                      Update Password
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.recoverySecondaryAction}
+                    onPress={() => {
+                      setRecoveryStage("contact");
+                      setRecoveryMessage("");
+                      setRecoveryError("");
+                    }}
+                    disabled={isRecoveryProcessing}
+                  >
+                    <Text style={styles.recoverySecondaryText}>
+                      Change contact
                     </Text>
-                  )}
-                </TouchableOpacity>
-              </>
-            ) : null}
+                  </TouchableOpacity>
+                </>
+              ) : null}
 
-            {recoveryStage === "success" ? (
-              <>
-                <Text style={styles.recoveryDescription}>
-                  Your password has been changed. Continue to your account.
-                </Text>
-                <TouchableOpacity
-                  style={[
-                    styles.recoveryPrimaryButton,
-                    isRecoveryProcessing && styles.recoveryButtonDisabled,
-                  ]}
-                  onPress={() => void continueAfterRecovery()}
-                  disabled={isRecoveryProcessing}
-                  activeOpacity={0.85}
-                >
-                  {isRecoveryProcessing ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.recoveryPrimaryButtonText}>Continue</Text>
-                  )}
-                </TouchableOpacity>
-              </>
-            ) : null}
+              {recoveryStage === "password" ? (
+                <>
+                  <Text style={styles.recoveryDescription}>
+                    Choose a new password with at least 8 characters.
+                  </Text>
+                  <TextInput
+                    style={styles.recoveryInput}
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    placeholder="New password"
+                    placeholderTextColor="#A9B0C4"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    editable={!isRecoveryProcessing}
+                  />
+                  <TextInput
+                    style={styles.recoveryInput}
+                    value={confirmNewPassword}
+                    onChangeText={setConfirmNewPassword}
+                    placeholder="Confirm new password"
+                    placeholderTextColor="#A9B0C4"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    editable={!isRecoveryProcessing}
+                  />
+                  <TouchableOpacity
+                    style={[
+                      styles.recoveryPrimaryButton,
+                      isRecoveryProcessing && styles.recoveryButtonDisabled,
+                    ]}
+                    onPress={() => void updateRecoveredPassword()}
+                    disabled={isRecoveryProcessing}
+                    activeOpacity={0.85}
+                  >
+                    {isRecoveryProcessing ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.recoveryPrimaryButtonText}>
+                        Update Password
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </>
+              ) : null}
 
-            {recoveryMessage ? (
-              <Text style={styles.recoveryMessage}>{recoveryMessage}</Text>
-            ) : null}
-            {recoveryError ? (
-              <Text style={styles.recoveryError}>{recoveryError}</Text>
-            ) : null}
-          </View>
+              {recoveryStage === "success" ? (
+                <>
+                  <Text style={styles.recoveryDescription}>
+                    Your password has been changed. Sign in again with your new password.
+                  </Text>
+                  <TouchableOpacity
+                    style={[
+                      styles.recoveryPrimaryButton,
+                      isRecoveryProcessing && styles.recoveryButtonDisabled,
+                    ]}
+                    onPress={() => void continueAfterRecovery()}
+                    disabled={isRecoveryProcessing}
+                    activeOpacity={0.85}
+                  >
+                    {isRecoveryProcessing ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.recoveryPrimaryButtonText}>
+                        Return to Sign In
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </>
+              ) : null}
+
+              {recoveryMessage ? (
+                <Text style={styles.recoveryMessage}>{recoveryMessage}</Text>
+              ) : null}
+              {recoveryError ? (
+                <Text style={styles.recoveryError}>{recoveryError}</Text>
+              ) : null}
+            </View>
           </KeyboardAvoidingView>
+        </View>
+      </Modal>
+      <Modal
+        visible={isArchivedModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsArchivedModalVisible(false)}
+      >
+        <View style={styles.accountBlockedOverlay}>
+          <View style={styles.accountBlockedCard}>
+            <Text style={styles.accountBlockedTitle}>Account banned</Text>
+            <Text style={styles.accountBlockedMessage}>
+              This account has been banned due to a violation of GAWA&apos;s terms and policies.
+              If you believe this was a mistake, please contact support.
+            </Text>
+            <TouchableOpacity
+              style={styles.accountBlockedButton}
+              activeOpacity={0.85}
+              onPress={() => setIsArchivedModalVisible(false)}
+            >
+              <Text style={styles.accountBlockedButtonText}>Close</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </Modal>
     </View>
@@ -1051,6 +1189,45 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 14,
     lineHeight: 18,
+  },
+  accountBlockedOverlay: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
+  accountBlockedCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 22,
+    alignItems: "center",
+  },
+  accountBlockedTitle: {
+    color: NAVY,
+    fontSize: scaleFont(18),
+    fontWeight: "700",
+    marginBottom: 10,
+    textAlign: "center",
+  },
+  accountBlockedMessage: {
+    color: "#6B6B6B",
+    fontSize: scaleFont(13),
+    lineHeight: 20,
+    marginBottom: 18,
+    textAlign: "center",
+    width: "100%",
+  },
+  accountBlockedButton: {
+    alignItems: "center",
+    backgroundColor: ORANGE,
+    borderRadius: 10,
+    paddingVertical: 13,
+    width: "100%",
+  },
+  accountBlockedButtonText: {
+    color: "#FFFFFF",
+    fontSize: scaleFont(14),
+    fontWeight: "700",
   },
   recoveryOverlay: {
     flex: 1,

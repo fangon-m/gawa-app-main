@@ -12,6 +12,7 @@ import {
 import * as FileSystem from "expo-file-system/legacy";
 import { Check } from "lucide-react-native";
 import { getSupabaseClient } from "../../lib/supabase";
+import { getVerificationSummary, isVerificationRetryAvailable } from "../../lib/verification";
 import type { VerifyDraft } from "./types";
 
 const SLATE = "#3F4C6B";
@@ -77,6 +78,14 @@ export default function ReviewSubmitStep({ draft, onBack, onSubmitted, scale }: 
       const { data: { user }, error: userError } = await supabase.auth.getUser();
       if (userError) throw userError;
       if (!user) throw new Error("You must be signed in to submit verification.");
+
+      const verification = await getVerificationSummary(user.id);
+      if (verification.status === "pending") {
+        throw new Error("Your verification is still under review.");
+      }
+      if (verification.status === "rejected" && !isVerificationRetryAvailable(verification)) {
+        throw new Error("You can submit another verification after the 24-hour retry period.");
+      }
 
       const timestamp = Date.now();
       const imageUris = [

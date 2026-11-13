@@ -21,6 +21,11 @@ import {
   Star,
 } from "lucide-react-native";
 import { getSupabaseClient } from "../../lib/supabase";
+import {
+  getVerificationSummary,
+  isVerificationRetryAvailable,
+  type VerificationSummary,
+} from "../../lib/verification";
 
 const SLATE = "#3F4C6B";
 const ORANGE = "#E87B3E";
@@ -74,7 +79,8 @@ export default function ClientHomeScreen() {
   const [approvedRequestsCount, setApprovedRequestsCount] = useState(0);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [showRejectionReason, setShowRejectionReason] = useState(false);
-  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+  const [verificationSummary, setVerificationSummary] = useState<VerificationSummary | null>(null);
+  const [verificationNow, setVerificationNow] = useState(() => Date.now());
   const [verificationStatus, setVerificationStatus] = useState<
     "verified" | "pending" | "rejected" | "unverified" | null
   >(null);
@@ -241,42 +247,31 @@ export default function ClientHomeScreen() {
       const userId = userData.user?.id;
 
       if (!userId) {
+        setVerificationSummary(null);
         setVerificationStatus("unverified");
-        setRejectionReason(null);
         return;
       }
 
-      const verificationResult = await supabase
-        .from("id_verifications")
-        .select("status")
-        .eq("user_id", userId);
-
-      if (verificationResult.error) {
-        throw verificationResult.error;
-      }
-
-      const statuses = ((verificationResult.data ?? []) as { status?: string | null }[])
-        .map((row) => String(row.status ?? "").trim().toLowerCase());
-
-      if (statuses.includes("pending")) {
-        setVerificationStatus("pending");
-        setRejectionReason(null);
-      } else if (statuses.includes("accepted") || statuses.includes("approved")) {
-        setVerificationStatus("verified");
-        setRejectionReason(null);
-      } else if (statuses.includes("rejected")) {
-        setVerificationStatus("rejected");
-        setRejectionReason("Your verification request was rejected. Please review the rejection details and resubmit.");
-      } else {
-        setVerificationStatus("unverified");
-        setRejectionReason(null);
-      }
+      const verification = await getVerificationSummary(userId);
+      setVerificationSummary(verification);
+      setVerificationStatus(verification.status === "accepted" ? "verified" : verification.status);
     } catch (error) {
       console.error("Failed to load verification status:", error);
+      setVerificationSummary(null);
       setVerificationStatus("unverified");
-      setRejectionReason(null);
     }
   }, []);
+
+  useEffect(() => {
+    if (verificationSummary?.status !== "rejected") return;
+    const timer = setInterval(() => setVerificationNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [verificationSummary?.status]);
+
+  const canRetryVerification = verificationSummary
+    ? isVerificationRetryAvailable(verificationSummary, verificationNow)
+    : false;
+
 
   const handleProfilePress = useCallback((userId: string) => {
     if (verificationStatus === "verified") {
@@ -409,7 +404,7 @@ export default function ClientHomeScreen() {
                 : verificationStatus === "pending"
                   ? "Your verification is being reviewed. We’ll update you once it’s approved."
                   : verificationStatus === "rejected"
-                    ? "Your verification request was not accepted. Please review the reason and resubmit."
+                      ? "Your last verification attempt was rejected."
                     : "Unlock all features by providing your personal information and be verified."}
             </Text>
             {verificationStatus === "verified" && (
@@ -431,13 +426,25 @@ export default function ClientHomeScreen() {
               </TouchableOpacity>
             )}
             {verificationStatus === "rejected" && (
-              <TouchableOpacity
-                style={styles.verifyButton}
-                onPress={() => setShowRejectionReason(true)}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.verifyButtonText}>View reason</Text>
-              </TouchableOpacity>
+              <View style={styles.rejectedActions}>
+                <TouchableOpacity
+                  style={[styles.verifyButton, !canRetryVerification && styles.verifyButtonDisabled]}
+                  onPress={() => canRetryVerification && router.push("/verify" as never)}
+                  activeOpacity={0.85}
+                  disabled={!canRetryVerification}
+                >
+                  <Text style={styles.verifyButtonText}>
+                    {canRetryVerification ? "Get Verified" : "Available after 24 hours"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.reasonButton}
+                  onPress={() => setShowRejectionReason(true)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.reasonButtonText}>View Reason</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </View>
         </View>
@@ -580,9 +587,10 @@ export default function ClientHomeScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Verification Rejection</Text>
-            <Text style={styles.modalMessage}>{rejectionReason ?? "Your verification request was rejected."}</Text>
-
+            <Text style={styles.modalTitle}>Verification Rejection Reason</Text>
+            <Text style={styles.modalMessage}>
+              {verificationSummary?.rejectionMessage ?? "Your verification request was rejected."}
+            </Text>
             <TouchableOpacity
               style={styles.modalPrimaryButton}
               activeOpacity={0.85}
@@ -780,6 +788,18 @@ function createStyles(scale: number) {
     verifyButtonText: {
       color: "#FFFFFF",
       fontSize: Math.round(13 * scale),
+      fontWeight: "700",
+    },
+    rejectedActions: {
+      gap: Math.round(8 * scale),
+    },
+    reasonButton: {
+      alignItems: "center",
+      paddingVertical: Math.round(6 * scale),
+    },
+    reasonButtonText: {
+      color: SLATE,
+      fontSize: Math.round(12 * scale),
       fontWeight: "700",
     },
 

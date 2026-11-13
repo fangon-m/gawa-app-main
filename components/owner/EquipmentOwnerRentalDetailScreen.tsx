@@ -500,11 +500,21 @@ export default function EquipmentOwnerRentalDetailScreen() {
         );
       }
 
-      const { data, error } = await supabase.rpc("mark_equipment_rental_returned", {
+      let { data, error } = await supabase.rpc("mark_equipment_rental_returned", {
         p_request_id: rental.request_id,
         p_has_damage: hasDamage,
         p_damage_images_url: damageImageUrls,
       });
+      if (
+        error
+        && !hasDamage
+        && (error.code === "42883" || /schema cache|function .*mark_equipment_rental_returned/i.test(error.message))
+      ) {
+        ({ data, error } = await supabase.rpc("mark_equipment_rental_returned", {
+          p_request_id: rental.request_id,
+          p_has_damage: hasDamage,
+        }));
+      }
       if (error) throw error;
       await notifyInteraction({
         entity: "equipment_request",

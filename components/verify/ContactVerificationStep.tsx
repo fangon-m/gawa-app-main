@@ -50,9 +50,6 @@ export default function ContactVerificationStep({
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const generateOtp = () =>
-    Array.from({ length: 6 }, () => Math.floor(Math.random() * 10)).join("");
-
   const loadExistingContact = useCallback(async () => {
     setIsLoadingProfile(true);
     try {
@@ -108,7 +105,7 @@ export default function ContactVerificationStep({
     loadExistingContact();
   }, [loadExistingContact]);
 
-  const handleSendOtp = () => {
+  const handleSendOtp = async () => {
     setError(null);
 
     if (!inputValue.trim()) {
@@ -122,11 +119,51 @@ export default function ContactVerificationStep({
     }
 
     setIsSendingOtp(true);
-    const nextOtp = generateOtp();
-    setGeneratedOtp(nextOtp);
-    setOtp("");
-    setOtpSent(true);
-    setIsSendingOtp(false);
+    try {
+      const supabase = getSupabaseClient();
+      const { data: userData } = await supabase.auth.getUser();
+      const contactValue =
+        missingField === "phone"
+          ? `+63${inputValue.trim()}`
+          : inputValue.trim().toLowerCase();
+      const currentUserId = userData.user?.id ?? "";
+      const contactColumn = missingField;
+      const phoneVariants =
+        missingField === "phone"
+          ? [inputValue.trim(), contactValue]
+          : [contactValue];
+      const duplicateQuery = supabase
+        .from("users_table")
+        .select("id")
+        .neq("id", currentUserId)
+        .limit(1);
+      const { data: existingContact, error: lookupError } =
+        phoneVariants.length > 1
+          ? await duplicateQuery.or(
+              phoneVariants.map((value) => `${contactColumn}.eq.${value}`).join(","),
+            )
+          : await duplicateQuery.eq(contactColumn, contactValue);
+
+      if (lookupError) throw lookupError;
+      if ((existingContact ?? []).length > 0) {
+        setError(
+          `This ${missingField === "phone" ? "phone number" : "email address"} is already registered to another GAWA account. Please use a different one.`,
+        );
+        return;
+      }
+
+      const nextOtp = Array.from({ length: 6 }, () =>
+        Math.floor(Math.random() * 10),
+      ).join("");
+      setGeneratedOtp(nextOtp);
+      setOtp("");
+      setOtpSent(true);
+    } catch (err) {
+      console.error("Failed to send contact verification OTP:", err);
+      setError("Unable to send OTP. Please check the contact and try again.");
+    } finally {
+      setIsSendingOtp(false);
+    }
   };
 
   const handleContinue = async () => {
@@ -146,11 +183,6 @@ export default function ContactVerificationStep({
       setError("Enter the OTP sent to you.");
       return;
     }
-    if (otp.trim() !== generatedOtp) {
-      setError("Invalid OTP. Please try again.");
-      return;
-    }
-
     setIsVerifying(true);
     try {
       const supabase = getSupabaseClient();
@@ -163,18 +195,13 @@ export default function ContactVerificationStep({
       }
 
       const contactValue =
-        missingField === "phone" ? `+63${inputValue.trim()}` : inputValue.trim();
-
-      const { error: updateError } = await supabase
-        .from("users_table")
-        .update(
-          (missingField === "phone"
-            ? { phone: contactValue }
-            : { email: contactValue }) as never
-        )
-        .eq("id", userId);
-
-      if (updateError) throw updateError;
+        missingField === "phone"
+          ? `+63${inputValue.trim()}`
+          : inputValue.trim().toLowerCase();
+      if (otp.trim() !== generatedOtp) {
+        setError("Invalid OTP. Please try again.");
+        return;
+      }
 
       onUpdate(
         missingField === "phone" ? { phone: contactValue } : { email: contactValue }
@@ -182,7 +209,7 @@ export default function ContactVerificationStep({
       onNext();
     } catch (err) {
       console.error("Failed to verify OTP:", err);
-      setError("Invalid or expired OTP. Please try again.");
+      setError(err instanceof Error ? err.message : "Invalid or expired OTP. Please try again.");
     } finally {
       setIsVerifying(false);
     }
@@ -201,6 +228,10 @@ export default function ContactVerificationStep({
       <Text style={styles.title}>Contact Verification</Text>
       <Text style={styles.subtitle}>
         Your contact information will be used for OTP and authentication.
+      </Text>
+      <Text style={styles.contactNote}>
+        Each phone number and email address can belong to only one GAWA account.
+        Do not use a contact already linked to another account.
       </Text>
 
       {missingField === "none" ? (
@@ -256,9 +287,7 @@ export default function ContactVerificationStep({
               <Text style={styles.fieldLabel}>
                 Enter your OTP here<Text style={styles.required}>*</Text>
               </Text>
-              {generatedOtp ? (
-                <Text style={styles.otpHint}>Local demo OTP: {generatedOtp}</Text>
-              ) : null}
+              <Text style={styles.otpHint}>Demo OTP: {generatedOtp}</Text>
               <TextInput
                 style={styles.input}
                 value={otp}
@@ -318,6 +347,12 @@ function createStyles(scale: number) {
       color: TEXT_MUTED,
       marginTop: Math.round(6 * scale),
       lineHeight: Math.round(17 * scale),
+    },
+    contactNote: {
+      fontSize: Math.round(11 * scale),
+      color: TEXT_MUTED,
+      marginTop: Math.round(8 * scale),
+      lineHeight: Math.round(16 * scale),
     },
 
     alreadyVerifiedBox: {

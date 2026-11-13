@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -23,6 +23,11 @@ import GawaPointsTopUpModal from "../GawaPointsTopUpModal";
 import { ReportIssueButton } from "../ReportIssue";
 import { useAutoRefresh } from "../../lib/useAutoRefresh";
 import { getSupabaseClient } from "../../lib/supabase";
+import {
+  getVerificationSummary,
+  isVerificationRetryAvailable,
+  type VerificationSummary,
+} from "../../lib/verification";
 
 const SLATE = "#3F4C6B";
 const ORANGE = "#E87B3E";
@@ -183,13 +188,14 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [isLoadingPortfolio, setIsLoadingPortfolio] = useState(true);
-  const [showRejectionReason, setShowRejectionReason] = useState(false);
-  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [gawaPointsBalance, setGawaPointsBalance] = useState(0);
   const [isGawaPointsTopUpVisible, setIsGawaPointsTopUpVisible] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState<
     "verified" | "pending" | "rejected" | "unverified"
   >("unverified");
+  const [verificationSummary, setVerificationSummary] = useState<VerificationSummary | null>(null);
+  const [showRejectionReason, setShowRejectionReason] = useState(false);
+  const [verificationNow, setVerificationNow] = useState(() => Date.now());
 
   const loadProfile = useCallback(async () => {
     setIsLoadingProfile(true);
@@ -277,33 +283,9 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
       }
 
       if (!targetUserId) {
-        const { data: verificationData, error: verificationError } = (await supabase
-          .from("id_verifications")
-          .select("status")
-          .eq("user_id", userId)) as {
-          data: { status: string | null }[] | null;
-          error: Error | null;
-        };
-
-        if (verificationError) throw verificationError;
-
-        const statuses = (verificationData ?? []).map((row) =>
-          String(row.status ?? "").trim().toLowerCase()
-        );
-
-        if (statuses.includes("pending")) {
-          setVerificationStatus("pending");
-          setRejectionReason(null);
-        } else if (statuses.includes("accepted") || statuses.includes("approved")) {
-          setVerificationStatus("verified");
-          setRejectionReason(null);
-        } else if (statuses.includes("rejected")) {
-          setVerificationStatus("rejected");
-          setRejectionReason("Your verification request was rejected. Please review the reason and resubmit.");
-        } else {
-          setVerificationStatus("unverified");
-          setRejectionReason(null);
-        }
+        const verification = await getVerificationSummary(userId);
+        setVerificationSummary(verification);
+        setVerificationStatus(verification.status === "accepted" ? "verified" : verification.status);
       }
     } catch (error) {
       console.error("Failed to load profile:", error);
@@ -314,6 +296,17 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
       setIsLoadingProfile(false);
     }
   }, [targetUserId]);
+
+  useEffect(() => {
+    if (verificationSummary?.status !== "rejected") return;
+    const timer = setInterval(() => setVerificationNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [verificationSummary?.status]);
+
+  const canRetryVerification = verificationSummary
+    ? isVerificationRetryAvailable(verificationSummary, verificationNow)
+    : false;
+
 
   const loadReviews = useCallback(async () => {
     setIsLoadingReviews(true);
@@ -912,7 +905,7 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
               {verificationStatus === "pending"
                 ? "Your verification is being reviewed. We’ll update you once it’s approved."
                 : verificationStatus === "rejected"
-                  ? "Your verification request was not accepted. Please review the reason and resubmit."
+                  ? "Your last verification attempt was rejected."
                   : "Unlock all features by providing your personal information and be verified."}
             </Text>
             {verificationStatus === "unverified" && (
@@ -925,13 +918,25 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
               </TouchableOpacity>
             )}
             {verificationStatus === "rejected" && (
-              <TouchableOpacity
-                style={styles.verifyButton}
-                onPress={() => setShowRejectionReason(true)}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.verifyButtonText}>View reason</Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity
+                  style={[styles.verifyButton, !canRetryVerification && styles.verifyButtonDisabled]}
+                  onPress={() => canRetryVerification && router.push("/verify" as never)}
+                  activeOpacity={0.85}
+                  disabled={!canRetryVerification}
+                >
+                  <Text style={styles.verifyButtonText}>
+                    {canRetryVerification ? "Get Verified" : "Available after 24 hours"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.reasonButton}
+                  onPress={() => setShowRejectionReason(true)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.reasonButtonText}>View Reason</Text>
+                </TouchableOpacity>
+              </>
             )}
           </View>
         </View>
@@ -1145,6 +1150,29 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
       )}
       </ScrollView>
       <Modal
+        visible={showRejectionReason}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowRejectionReason(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Verification Rejection Reason</Text>
+            <Text style={styles.modalMessage}>
+              {verificationSummary?.rejectionMessage ?? "Your verification request was rejected."}
+            </Text>
+            <TouchableOpacity
+              style={styles.modalPrimaryButton}
+              activeOpacity={0.85}
+              onPress={() => setShowRejectionReason(false)}
+            >
+              <Text style={styles.modalPrimaryButtonText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
         visible={isAddPortfolioVisible}
         transparent
         animationType="slide"
@@ -1222,6 +1250,7 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
                     onPress={() =>
                       setIsPortfolioTradesDropdownOpen((isOpen) => !isOpen)
                     }
+
                     disabled={isSavingPortfolio}
                   >
                     <Text
@@ -1747,9 +1776,21 @@ function createStyles(scale: number) {
       paddingVertical: Math.round(10 * scale),
       alignItems: "center",
     },
+    verifyButtonDisabled: {
+      backgroundColor: "#B8BDC8",
+    },
     verifyButtonText: {
       color: "#FFFFFF",
       fontSize: Math.round(13 * scale),
+      fontWeight: "700",
+    },
+    reasonButton: {
+      alignItems: "center",
+      paddingVertical: Math.round(6 * scale),
+    },
+    reasonButtonText: {
+      color: SLATE,
+      fontSize: Math.round(12 * scale),
       fontWeight: "700",
     },
 

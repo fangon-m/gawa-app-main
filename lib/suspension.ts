@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { getSupabaseClient } from "./supabase";
 
 type UserSuspension = {
+  is_archived: boolean | null;
   suspension_status: string | null;
   suspended_until: string | null;
   suspension_reason: string | null;
@@ -31,7 +32,7 @@ export function enforceUserSuspension(userId: string): Promise<boolean> {
     try {
       const { data, error } = await supabase
         .from("users_table")
-        .select("suspension_status, suspended_until, suspension_reason")
+        .select("is_archived, suspension_status, suspended_until, suspension_reason")
         .eq("id", userId)
         .maybeSingle();
       if (error) throw error;
@@ -43,6 +44,12 @@ export function enforceUserSuspension(userId: string): Promise<boolean> {
       }
 
       const suspension = data as UserSuspension;
+      if (suspension.is_archived === true) {
+        return signOutAndBlock(
+          "Account banned",
+          "This account has been banned due to a violation of GAWA's terms and policies. If you believe this was a mistake, please contact support.",
+        );
+      }
       if (suspension.suspension_status?.trim().toLowerCase() !== "active") return false;
 
       const messageParts = [

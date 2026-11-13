@@ -176,7 +176,6 @@ export default function SignUpScreen({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [codeRequestMessage, setCodeRequestMessage] = useState("");
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   const trimmedEmail = email.trim();
@@ -222,7 +221,6 @@ export default function SignUpScreen({
 
     setIsProcessing(true);
     setErrorMessage("");
-    setCodeRequestMessage("");
     const contact =
       method === "email" ? trimmedEmail.toLowerCase() : normalizedPhone;
 
@@ -263,9 +261,6 @@ export default function SignUpScreen({
       setConfirmationCode("");
       setVerificationToken("");
       setStage("verification");
-      setCodeRequestMessage(
-        "If you already have an account, sign in instead. If the code doesn’t arrive, check your contact details or try again.",
-      );
     } catch (error) {
       if (isAlreadyRegisteredError(error)) {
         setErrorMessage(
@@ -481,9 +476,6 @@ export default function SignUpScreen({
         {errorMessage ? (
           <Text style={styles.errorText}>{errorMessage}</Text>
         ) : null}
-        {codeRequestMessage ? (
-          <Text style={styles.codeRequestMessage}>{codeRequestMessage}</Text>
-        ) : null}
 
         {/* Phone / Email toggle */}
         {stage === "contact" && (
@@ -576,48 +568,64 @@ export default function SignUpScreen({
             </View>
           </View>
         ) : method === "phone" ? (
-          <View style={styles.inputRow}>
-            <View style={styles.countryBadge}>
-              <Text style={styles.flagEmoji}>🇵🇭</Text>
-              <Text style={styles.countryCode}>+63</Text>
-            </View>
-            <TextInput
-              style={styles.phoneInput}
-              value={phone}
-              onChangeText={setPhone}
-              placeholder={contactLabel}
-              placeholderTextColor="#C7CBDA"
-              keyboardType="phone-pad"
-              maxLength={10}
-              editable={!isProcessing}
-            />
-          </View>
-        ) : (
-          <View style={styles.emailFlow}>
-            <TextInput
-              style={styles.emailInput}
-              value={email}
-              onChangeText={setEmail}
-              placeholder={contactLabel}
-              placeholderTextColor="#C7CBDA"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              editable={!isProcessing}
-            />
-
-            {stage === "verification" && (
+          <>
+            <View style={styles.inputRow}>
+              <View style={styles.countryBadge}>
+                <Text style={styles.flagEmoji}>🇵🇭</Text>
+                <Text style={styles.countryCode}>+63</Text>
+              </View>
               <TextInput
-                style={styles.codeInput}
-                value={confirmationCode}
-                onChangeText={setConfirmationCode}
-                placeholder="XXXXXX"
+                style={styles.phoneInput}
+                value={phone}
+                onChangeText={setPhone}
+                placeholder={contactLabel}
                 placeholderTextColor="#C7CBDA"
-                keyboardType="number-pad"
-                maxLength={6}
+                keyboardType="phone-pad"
+                maxLength={10}
                 editable={!isProcessing}
               />
+            </View>
+            {stage === "contact" && (
+              <Text style={styles.contactNote}>
+                Use a phone number that is not already linked to another GAWA account.
+                If you already have an account, sign in instead.
+              </Text>
             )}
-          </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.emailFlow}>
+              <TextInput
+                style={styles.emailInput}
+                value={email}
+                onChangeText={setEmail}
+                placeholder={contactLabel}
+                placeholderTextColor="#C7CBDA"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                editable={!isProcessing}
+              />
+
+              {stage === "verification" && (
+                <TextInput
+                  style={styles.codeInput}
+                  value={confirmationCode}
+                  onChangeText={setConfirmationCode}
+                  placeholder="XXXXXX"
+                  placeholderTextColor="#C7CBDA"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  editable={!isProcessing}
+                />
+              )}
+            </View>
+            {stage === "contact" && (
+              <Text style={styles.contactNote}>
+                Use an email address that is not already linked to another GAWA account.
+                If you already have an account, sign in instead.
+              </Text>
+            )}
+          </>
         )}
 
         {method === "phone" && stage === "verification" && (
@@ -652,14 +660,11 @@ export default function SignUpScreen({
 
         {stage === "verification" && (
           <TouchableOpacity
-            style={styles.resendRow}
+            style={[styles.resendButton, isProcessing && styles.resendButtonDisabled]}
             onPress={handleResendCode}
             activeOpacity={0.7}
             disabled={isProcessing}
           >
-            <Text style={styles.resendPrompt}>
-              Didn&apos;t receive a code?{" "}
-            </Text>
             <Text style={styles.resendLink}>Resend OTP</Text>
           </TouchableOpacity>
         )}
@@ -864,6 +869,13 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 20,
   },
+  contactNote: {
+    color: "#7A7F8C",
+    fontSize: scaleFont(11),
+    lineHeight: scaleFont(16),
+    marginTop: -12,
+    marginBottom: 20,
+  },
   passwordFlow: {
     gap: 10,
     marginBottom: 20,
@@ -939,29 +951,23 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     lineHeight: 18,
   },
-  codeRequestMessage: {
-    fontSize: 12,
-    color: SLATE,
-    textAlign: "center",
-    marginBottom: 14,
-    lineHeight: 18,
-  },
-
-  resendRow: {
-    flexDirection: "row",
-    justifyContent: "center",
+  resendButton: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: ORANGE,
+    borderRadius: 10,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     marginBottom: 14,
     marginTop: 24,
   },
-  resendPrompt: {
-    fontSize: scaleFont(11),
-    color: "#ABABAB",
+  resendButtonDisabled: {
+    opacity: 0.55,
   },
   resendLink: {
     fontSize: scaleFont(11),
     fontWeight: "700",
-    color: ORANGE,
-    textDecorationLine: "underline",
+    color: "#FFFFFF",
   },
 
   signInRow: {
