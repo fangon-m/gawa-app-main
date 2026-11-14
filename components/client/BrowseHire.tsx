@@ -57,9 +57,7 @@ type LeaderboardEntry = {
 };
 
 type RoleFilter = "talent" | "contractor";
-type ActiveDropdown = "role" | "trade" | "distance" | "rating" | null;
-
-const DISTANCE_OPTIONS = ["Any distance", "Within 1km", "Within 5km", "Within 10km"];
+type ActiveDropdown = "role" | "trade" | "rating" | null;
 
 function parseSkillNames(rawSkills: string[] | string | null | undefined): string[] {
   if (!rawSkills) return [];
@@ -122,7 +120,6 @@ export default function BrowseHire() {
   const [selectedTrades, setSelectedTrades] = useState<string[]>(
     params.service ? [params.service] : []
   );
-  const [distanceFilter, setDistanceFilter] = useState(DISTANCE_OPTIONS[0]);
   const [selectedRating, setSelectedRating] = useState<number>(initialRating);
   const [selectedRole, setSelectedRole] = useState<RoleFilter>(initialRole);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -240,9 +237,9 @@ export default function BrowseHire() {
   const tradeButtonLabel =
     selectedTrades.length === 0
       ? "Trades"
-      : selectedTrades.length === 1
-      ? selectedTrades[0]
-      : `${selectedTrades.length} Trades`;
+      : `${selectedTrades.slice(0, 3).join(", ")}${
+          selectedTrades.length > 3 ? ` +${selectedTrades.length - 3}` : ""
+        }`;
 
   const roleButtonLabel = selectedRole === "talent" ? "Talents" : "Contractors";
   const browseFilterSummary = [
@@ -251,7 +248,6 @@ export default function BrowseHire() {
       : selectedTrades.length > 1
       ? `${selectedTrades.length} trades`
       : null,
-    distanceFilter !== DISTANCE_OPTIONS[0] ? distanceFilter.replace("Within ", "") : null,
   ]
     .filter(Boolean)
     .join(" | ");
@@ -436,24 +432,7 @@ export default function BrowseHire() {
       );
     }
 
-    return (
-      <View style={styles.dropdownPanel}>
-        {DISTANCE_OPTIONS.map((option) => (
-          <TouchableOpacity
-            key={option}
-            style={styles.dropdownRow}
-            activeOpacity={0.7}
-            onPress={() => {
-              setDistanceFilter(option);
-              setActiveDropdown(null);
-            }}
-          >
-            <View style={[styles.radio, distanceFilter === option && styles.radioSelected]} />
-            <Text style={styles.dropdownRowText}>{option}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-    );
+    return null;
   };
 
   return (
@@ -518,20 +497,6 @@ export default function BrowseHire() {
                 )}
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.filterButton, activeDropdown === "trade" && styles.filterButtonActive]}
-                activeOpacity={0.8}
-                onPress={() => setActiveDropdown((d) => (d === "trade" ? null : "trade"))}
-              >
-                <Text style={styles.filterButtonText} numberOfLines={1}>{tradeButtonLabel}</Text>
-                {activeDropdown === "trade" ? (
-                  <ChevronUp size={14} color={ORANGE} />
-                ) : (
-                  <ChevronDown size={14} color={TEXT_MUTED} />
-                )}
-              </TouchableOpacity>
-            </View>
-            <View style={styles.filterMenuRow}>
-              <TouchableOpacity
                 style={[styles.filterButton, activeDropdown === "rating" && styles.filterButtonActive]}
                 activeOpacity={0.8}
                 onPress={() => setActiveDropdown((d) => (d === "rating" ? null : "rating"))}
@@ -545,13 +510,15 @@ export default function BrowseHire() {
                   <ChevronDown size={14} color={TEXT_MUTED} />
                 )}
               </TouchableOpacity>
+            </View>
+            <View style={styles.filterMenuRow}>
               <TouchableOpacity
-                style={[styles.filterButton, activeDropdown === "distance" && styles.filterButtonActive]}
+                style={[styles.filterButton, activeDropdown === "trade" && styles.filterButtonActive]}
                 activeOpacity={0.8}
-                onPress={() => setActiveDropdown((d) => (d === "distance" ? null : "distance"))}
+                onPress={() => setActiveDropdown((d) => (d === "trade" ? null : "trade"))}
               >
-                <Text style={styles.filterButtonText} numberOfLines={1}>{distanceFilter}</Text>
-                {activeDropdown === "distance" ? (
+                <Text style={styles.filterButtonText} numberOfLines={1}>{tradeButtonLabel}</Text>
+                {activeDropdown === "trade" ? (
                   <ChevronUp size={14} color={ORANGE} />
                 ) : (
                   <ChevronDown size={14} color={TEXT_MUTED} />

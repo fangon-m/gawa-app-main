@@ -211,11 +211,20 @@ export default function HireScreen() {
   }, []);
 
   const handleTradePress = useCallback((serviceName: string) => {
+    if (verificationStatus === null) {
+      return;
+    }
+
+    if (verificationStatus !== "accepted") {
+      setShowVerificationModal(true);
+      return;
+    }
+
     router.push({
       pathname: "/client/browse-hire" as never,
       params: { service: serviceName },
     });
-  }, []);
+  }, [verificationStatus]);
 
   const loadVerificationStatus = useCallback(async () => {
     try {
@@ -269,12 +278,34 @@ export default function HireScreen() {
     router.push({ pathname: "/talents/[userId]" as never, params: { userId } });
   }, [verificationStatus]);
 
+  const handleVerifiedAction = useCallback((action: () => void) => {
+    if (verificationStatus === null) {
+      return;
+    }
+
+    if (verificationStatus !== "accepted") {
+      setShowVerificationModal(true);
+      return;
+    }
+
+    action();
+  }, [verificationStatus]);
+
   const handleLeaderboardViewAll = useCallback((role: "talent" | "contractor") => {
+    if (verificationStatus === null) {
+      return;
+    }
+
+    if (verificationStatus !== "accepted") {
+      setShowVerificationModal(true);
+      return;
+    }
+
     router.push({
       pathname: "/client/browse-hire" as never,
       params: { role, rating: "4" },
     });
-  }, []);
+  }, [verificationStatus]);
 
   useEffect(() => {
     loadCounts();
@@ -349,7 +380,7 @@ export default function HireScreen() {
         <TouchableOpacity
           style={styles.quickActionButton}
           activeOpacity={0.85}
-          onPress={() => router.push("/client/job-posts" as never)}
+          onPress={() => handleVerifiedAction(() => router.push("/client/job-posts" as never))}
         >
           <View style={styles.quickActionLeft}>
             <Briefcase size={18} color="#FFFFFF" />
@@ -372,7 +403,7 @@ export default function HireScreen() {
         <TouchableOpacity
           style={styles.quickActionButton}
           activeOpacity={0.85}
-          onPress={() => router.push("/client/matches" as never)}
+          onPress={() => handleVerifiedAction(() => router.push("/client/matches" as never))}
         >
           <View style={styles.quickActionLeft}>
             <Handshake size={18} color="#FFFFFF" />

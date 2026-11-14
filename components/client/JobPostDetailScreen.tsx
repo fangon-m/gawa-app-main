@@ -15,7 +15,7 @@ import {
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { ArrowLeft, Briefcase, Check, ChevronDown, ChevronRight, ChevronUp, ImagePlus, Mail, MapPin, Pencil, Phone, Plus, Star, Trash2, Users, UserRound, X } from "lucide-react-native";
+import { ArrowLeft, Briefcase, Check, ChevronDown, ChevronRight, ChevronUp, ImagePlus, Mail, Pencil, Phone, Plus, Star, Trash2, Users, UserRound, X } from "lucide-react-native";
 import GawaPointsTopUpModal from "../GawaPointsTopUpModal";
 import { ReportIssueButton } from "../ReportIssue";
 import { notifyInteraction } from "../../lib/notifications";
@@ -778,8 +778,10 @@ export default function JobPostDetailScreen() {
   const status = jobPost?.job_status?.trim() || "open";
   const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
   const isOpen = status.toLowerCase() === "open";
-  const isArchivable = !isWorkerView &&
-    ["declined", "closed", "completed"].includes(status.toLowerCase());
+  const isArchivable = !isWorkerView && (
+    ["declined", "closed", "completed"].includes(status.toLowerCase()) ||
+    (status.toLowerCase() === "open" && proposals.length === 0)
+  );
   const proposalCostEstimate = getProposalPointCost(
     jobPost?.budget ?? null,
     jobPost?.hiring_option ?? "talent",
@@ -890,20 +892,6 @@ export default function JobPostDetailScreen() {
           <Text style={styles.headerTitle}>Job Details</Text>
           {jobPost && !isWorkerView && (
             <View style={styles.headerActions}>
-              {jobPost.service_type === "Home service" && (
-                <TouchableOpacity
-                  style={styles.headerActionButton}
-                  onPress={() => router.push({
-                    pathname: "/jobs",
-                    params: { jobPostId: jobPost.job_post_id, locationOnly: "true" },
-                  } as never)}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Set job map pin"
-                >
-                  <MapPin size={16} color={TEXT_MUTED} />
-                </TouchableOpacity>
-              )}
               {proposals.length === 0 && (
                 <TouchableOpacity
                   style={styles.headerActionButton}
@@ -1375,7 +1363,7 @@ export default function JobPostDetailScreen() {
           </View>
         </View>
       </Modal>
-      {isProposalScreenVisible && (
+      {jobPost && isProposalScreenVisible && (
         <View style={styles.proposalScreen}>
           <View style={styles.proposalScreenHeader}>
             <TouchableOpacity

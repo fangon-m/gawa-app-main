@@ -117,6 +117,7 @@ export default function EquipmentScreen() {
         .from("equipment_requests")
         .select("request_id", { count: "exact", head: true })
         .eq("requester_id", user.id)
+        .not("request_status", "in", "(cancelled,completed)")
         .is("security_deposit_paid", null);
 
       if (requestsError) throw requestsError;
@@ -329,7 +330,7 @@ export default function EquipmentScreen() {
         >
           <View style={styles.quickActionLeft}>
             <ClipboardList size={18} color="#FFFFFF" />
-            <Text style={styles.quickActionLabel}>Your Requests</Text>
+            <Text style={[styles.quickActionLabel, styles.rentalRequestsLabel]}>Rental Requests</Text>
           </View>
           <View style={[styles.quickActionBadge, approvedRequestsCount === 0 && styles.quickActionBadgeZero]}>
             <Text
@@ -637,6 +638,9 @@ function createStyles(scale: number, screenWidth: number) {
       fontSize: Math.round(13 * scale),
       fontWeight: "600",
       flexShrink: 1,
+    },
+    rentalRequestsLabel: {
+      fontSize: Math.round(11 * scale),
     },
 
     sectionHeaderRow: {

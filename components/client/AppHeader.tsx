@@ -1,7 +1,8 @@
 // components/AppHeader.tsx
 import { router } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { MessageCircle, type LucideIcon } from "lucide-react-native";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -45,6 +46,41 @@ export default function AppHeader({
   const [verificationStatus, setVerificationStatus] =
     useState<IdentityVerificationStatus>("unverified");
   const [isCheckingVerification, setIsCheckingVerification] = useState(false);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+
+  const loadUnreadMessageCount = useCallback(async () => {
+    try {
+      const supabase = getSupabaseClient();
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError) throw userError;
+      if (!user) {
+        setUnreadMessageCount(0);
+        return;
+      }
+
+      const { count, error } = await supabase
+        .from("messages")
+        .select("message_id", { count: "exact", head: true })
+        .eq("receiver_id", user.id)
+        .is("read_at", null);
+
+      if (error) throw error;
+      setUnreadMessageCount(count ?? 0);
+    } catch (error) {
+      console.error("Failed to load unread message count:", error);
+      setUnreadMessageCount(0);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadUnreadMessageCount();
+    }, [loadUnreadMessageCount]),
+  );
 
   const handlePress = async () => {
     if (onIconPress) {
@@ -87,6 +123,16 @@ export default function AppHeader({
       <View style={styles.header} />
 
       {showIconButton && (
+        <View style={styles.logoButton}>
+          <Image
+            source={require("../../assets/images/logo.png")}
+            style={styles.logoImage}
+            resizeMode="contain"
+          />
+        </View>
+      )}
+
+      {showIconButton && (
         <TouchableOpacity
           style={styles.chatButton}
           onPress={() => void handlePress()}
@@ -96,7 +142,16 @@ export default function AppHeader({
           {isCheckingVerification ? (
             <ActivityIndicator size="small" color={NAVY} />
           ) : (
-            <Icon size={22} color={NAVY} />
+            <>
+              <Icon size={22} color={NAVY} />
+              {unreadMessageCount > 0 && (
+                <View style={styles.unreadBadge}>
+                  <Text style={styles.unreadBadgeText}>
+                    {unreadMessageCount > 99 ? "99+" : unreadMessageCount}
+                  </Text>
+                </View>
+              )}
+            </>
           )}
         </TouchableOpacity>
       )}
@@ -186,6 +241,43 @@ function createStyles(scale: number) {
       alignItems: "center",
       justifyContent: "center",
       zIndex: 10,
+    },
+    unreadBadge: {
+      position: "absolute",
+      top: Math.round((chatButtonSize - 32 * scale) / 2),
+      right: Math.round(6 * scale),
+      minWidth: Math.round(18 * scale),
+      height: Math.round(18 * scale),
+      paddingHorizontal: Math.round(4 * scale),
+      borderRadius: Math.round(9 * scale),
+      backgroundColor: ORANGE,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1.5,
+      borderColor: "#FFFFFF",
+    },
+    unreadBadgeText: {
+      color: "#FFFFFF",
+      fontSize: Math.round(8 * scale),
+      fontWeight: "700",
+      lineHeight: Math.round(12 * scale),
+      textAlign: "center",
+    },
+    logoButton: {
+      position: "absolute",
+      bottom: -(chatButtonSize / 2),
+      left: horizontalPad,
+      width: chatButtonSize,
+      height: chatButtonSize,
+      borderRadius: chatButtonSize / 2,
+      backgroundColor: "#FFFFFF",
+      alignItems: "center",
+      justifyContent: "center",
+      zIndex: 10,
+    },
+    logoImage: {
+      width: Math.round(30 * scale),
+      height: Math.round(30 * scale),
     },
     modalOverlay: {
       flex: 1,

@@ -459,8 +459,43 @@ export default function WorkerHomeScreen({
   };
 
   const handleViewAllHighBudgetJobs = useCallback(() => {
+    if (!isVerificationLoaded) {
+      return;
+    }
+
+    if (verificationStatus !== "accepted") {
+      setShowVerificationModal(true);
+      return;
+    }
+
     router.push(`/${role}/all-jobs` as never);
-  }, [role]);
+  }, [isVerificationLoaded, role, verificationStatus]);
+
+  const handleViewAllEquipment = useCallback(() => {
+    if (!isVerificationLoaded) {
+      return;
+    }
+
+    if (verificationStatus !== "accepted") {
+      setShowVerificationModal(true);
+      return;
+    }
+
+    router.push(`/${role}/equipment` as never);
+  }, [isVerificationLoaded, role, verificationStatus]);
+
+  const handleVerifiedAction = useCallback((action: () => void) => {
+    if (!isVerificationLoaded) {
+      return;
+    }
+
+    if (verificationStatus !== "accepted") {
+      setShowVerificationModal(true);
+      return;
+    }
+
+    action();
+  }, [isVerificationLoaded, verificationStatus]);
 
   return (
     <>
@@ -474,7 +509,7 @@ export default function WorkerHomeScreen({
           <TouchableOpacity
             style={styles.quickActionButton}
             activeOpacity={0.85}
-            onPress={() => router.push(`/${role}/proposals` as never)}
+            onPress={() => handleVerifiedAction(() => router.push(`/${role}/proposals` as never))}
           >
             <View style={styles.quickActionLeft}>
               <ClipboardList size={18} color="#FFFFFF" />
@@ -489,7 +524,7 @@ export default function WorkerHomeScreen({
           <TouchableOpacity
             style={styles.quickActionButton}
             activeOpacity={0.85}
-            onPress={() => router.push(`/${role}/my-jobs` as never)}
+            onPress={() => handleVerifiedAction(() => router.push(`/${role}/my-jobs` as never))}
           >
             <View style={styles.quickActionLeft}>
               <Briefcase size={18} color="#FFFFFF" />
@@ -629,7 +664,7 @@ export default function WorkerHomeScreen({
             <Text style={styles.viewAll}>View All</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity onPress={() => router.push(`/${role}/equipment` as never)}>
+          <TouchableOpacity onPress={handleViewAllEquipment}>
             <Text style={styles.viewAll}>View All</Text>
           </TouchableOpacity>
         )}

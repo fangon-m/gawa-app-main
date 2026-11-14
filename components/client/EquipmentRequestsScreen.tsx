@@ -118,7 +118,9 @@ export default function EquipmentRequestsScreen({ mode = "requests" }: { mode?: 
       : mode === "rentals" ? "/client/equipment-rental-details" : "/client/equipment-request-details";
   const visibleRequests = requests.filter((request) => mode === "rentals"
     ? request.request_status === "approved" && request.security_deposit_paid !== null
-    : request.security_deposit_paid === null);
+    : request.security_deposit_paid === null
+      && request.request_status !== "cancelled"
+      && request.request_status !== "completed");
 
   return (
     <View style={styles.screen}>

@@ -165,6 +165,7 @@ export default function ClientHomeScreen() {
         .from("equipment_requests")
         .select("request_id", { count: "exact", head: true })
         .eq("requester_id", user.id)
+        .not("request_status", "in", "(cancelled,completed)")
         .is("security_deposit_paid", null);
 
       if (requestsError) throw requestsError;
@@ -283,11 +284,46 @@ export default function ClientHomeScreen() {
   }, [verificationStatus]);
 
   const handleLeaderboardViewAll = useCallback(() => {
+    if (verificationStatus === null) {
+      return;
+    }
+
+    if (verificationStatus !== "verified") {
+      setShowVerificationModal(true);
+      return;
+    }
+
     router.push({
       pathname: "/client/browse-hire" as never,
       params: { role: "talent", rating: "4" },
     });
-  }, []);
+  }, [verificationStatus]);
+
+  const handleNewListingsViewAll = useCallback(() => {
+    if (verificationStatus === null) {
+      return;
+    }
+
+    if (verificationStatus !== "verified") {
+      setShowVerificationModal(true);
+      return;
+    }
+
+    router.push("/client/listings" as never);
+  }, [verificationStatus]);
+
+  const handleVerifiedAction = useCallback((action: () => void) => {
+    if (verificationStatus === null) {
+      return;
+    }
+
+    if (verificationStatus !== "verified") {
+      setShowVerificationModal(true);
+      return;
+    }
+
+    action();
+  }, [verificationStatus]);
 
   useFocusEffect(
     useCallback(() => {
@@ -455,7 +491,7 @@ export default function ClientHomeScreen() {
         <TouchableOpacity
           style={styles.quickActionButton}
           activeOpacity={0.85}
-          onPress={() => router.push("/client/job-posts" as never)}
+          onPress={() => handleVerifiedAction(() => router.push("/client/job-posts" as never))}
         >
           <View style={styles.quickActionLeft}>
             <Briefcase size={18} color="#FFFFFF" />
@@ -471,7 +507,7 @@ export default function ClientHomeScreen() {
         <TouchableOpacity
           style={styles.quickActionButton}
           activeOpacity={0.85}
-          onPress={() => router.push("/client/matches" as never)}
+          onPress={() => handleVerifiedAction(() => router.push("/client/matches" as never))}
         >
           <View style={styles.quickActionLeft}>
             <Handshake size={18} color="#FFFFFF" />
@@ -489,11 +525,11 @@ export default function ClientHomeScreen() {
         <TouchableOpacity
           style={styles.quickActionButton}
           activeOpacity={0.85}
-          onPress={() => router.push("/client/equipment-requests" as never)}
+          onPress={() => handleVerifiedAction(() => router.push("/client/equipment-requests" as never))}
         >
           <View style={styles.quickActionLeft}>
             <ClipboardList size={18} color="#FFFFFF" />
-            <Text style={styles.quickActionLabel}>Your Requests</Text>
+            <Text style={[styles.quickActionLabel, styles.rentalRequestsLabel]}>Rental Requests</Text>
           </View>
           <View style={[styles.quickActionBadge, approvedRequestsCount === 0 && styles.quickActionBadgeZero]}>
             <Text style={[styles.quickActionBadgeText, approvedRequestsCount === 0 && styles.quickActionBadgeTextZero]}>
@@ -505,7 +541,7 @@ export default function ClientHomeScreen() {
         <TouchableOpacity
           style={styles.quickActionButton}
           activeOpacity={0.85}
-          onPress={() => router.push("/client/equipment-rentals" as never)}
+          onPress={() => handleVerifiedAction(() => router.push("/client/equipment-rentals" as never))}
         >
           <View style={styles.quickActionLeft}>
             <Package size={18} color="#FFFFFF" />
@@ -608,7 +644,7 @@ export default function ClientHomeScreen() {
           <Text style={styles.sectionTitle}>New Listings</Text>
           <Text style={styles.sectionSubtitle}>Tools and equipment for your setup</Text>
         </View>
-        <TouchableOpacity onPress={() => router.push("/client/listings" as never)}>
+        <TouchableOpacity onPress={handleNewListingsViewAll}>
           <Text style={styles.viewAll}>View All</Text>
         </TouchableOpacity>
       </View>
@@ -628,12 +664,10 @@ export default function ClientHomeScreen() {
               key={listing.listing_id}
               style={styles.listingCard}
               activeOpacity={0.85}
-              onPress={() =>
-                router.push({
-                  pathname: "/listings/[equipmentId]" as never,
-                  params: { equipmentId: listing.listing_id },
-                })
-              }
+              onPress={() => handleVerifiedAction(() => router.push({
+                pathname: "/listings/[equipmentId]" as never,
+                params: { equipmentId: listing.listing_id },
+              }))}
             >
               <Image
                 source={{ uri: listing.equipment_images_url?.[0] }}
@@ -730,6 +764,9 @@ function createStyles(scale: number) {
       fontSize: Math.round(13 * scale),
       fontWeight: "600",
       flexShrink: 1,
+    },
+    rentalRequestsLabel: {
+      fontSize: Math.round(11 * scale),
     },
 
     verifyCard: {

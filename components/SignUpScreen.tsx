@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { FunctionsHttpError } from "@supabase/supabase-js";
-import { useState } from "react";
 import { router } from "expo-router";
+import { useState } from "react";
 import {
   Dimensions,
   Image,
@@ -32,7 +32,8 @@ const scale = width / BASE_WIDTH;
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
-const scaleFont = (size: number) => Math.round(clamp(size * scale, size * 0.85, size * 1.25));
+const scaleFont = (size: number) =>
+  Math.round(clamp(size * scale, size * 0.85, size * 1.25));
 
 const ALL_ROLES_IMAGE = require("../assets/images/roles/all.png");
 
@@ -108,8 +109,10 @@ async function readFunctionError(error: FunctionsHttpError): Promise<Error> {
       const payload: unknown = JSON.parse(body);
       if (payload && typeof payload === "object") {
         const details = payload as { error?: unknown; message?: unknown };
-        if (typeof details.error === "string" && details.error) return new Error(details.error);
-        if (typeof details.message === "string" && details.message) return new Error(details.message);
+        if (typeof details.error === "string" && details.error)
+          return new Error(details.error);
+        if (typeof details.message === "string" && details.message)
+          return new Error(details.message);
       }
     } catch {
       return new Error(body);
@@ -123,7 +126,12 @@ async function readFunctionError(error: FunctionsHttpError): Promise<Error> {
 // Edge Functions return { error: string } on failure instead of throwing,
 // so we normalize both shapes into a single thrown Error.
 function assertNoFunctionError(data: unknown) {
-  if (data && typeof data === "object" && "error" in data && (data as { error?: unknown }).error) {
+  if (
+    data &&
+    typeof data === "object" &&
+    "error" in data &&
+    (data as { error?: unknown }).error
+  ) {
     throw new Error(String((data as { error: unknown }).error));
   }
 }
@@ -144,7 +152,9 @@ function isAlreadyRegisteredError(error: unknown): boolean {
   return (
     /already\s+(been\s+)?(registered|exists|in use)/.test(message) ||
     /(email|phone|contact).*(already|registered|exists|in use)/.test(message) ||
-    /\b(user_already_exists|email_exists|phone_exists|contact_exists|duplicate_contact)\b/.test(message)
+    /\b(user_already_exists|email_exists|phone_exists|contact_exists|duplicate_contact)\b/.test(
+      message,
+    )
   );
 }
 
@@ -247,7 +257,8 @@ export default function SignUpScreen({
       });
 
       if (error) {
-        if (error instanceof FunctionsHttpError) throw await readFunctionError(error);
+        if (error instanceof FunctionsHttpError)
+          throw await readFunctionError(error);
         throw error;
       }
       if (isAlreadyRegisteredResponse(data)) {
@@ -269,7 +280,10 @@ export default function SignUpScreen({
       } else {
         console.error("OTP send request failed:", error);
         setErrorMessage(
-          formatAuthError(error, "Unable to send confirmation code. Please try again."),
+          formatAuthError(
+            error,
+            "Unable to send confirmation code. Please try again.",
+          ),
         );
       }
     } finally {
@@ -296,7 +310,8 @@ export default function SignUpScreen({
       });
 
       if (error) {
-        if (error instanceof FunctionsHttpError) throw await readFunctionError(error);
+        if (error instanceof FunctionsHttpError)
+          throw await readFunctionError(error);
         throw error;
       }
       assertNoFunctionError(data);
@@ -326,17 +341,21 @@ export default function SignUpScreen({
       const contact = sentContact || currentContact;
       const trimmedPassword = password.trim();
 
-      const { data, error } = await supabase.functions.invoke("create-account", {
-        body: {
-          contact,
-          method,
-          password: trimmedPassword,
-          verificationToken,
+      const { data, error } = await supabase.functions.invoke(
+        "create-account",
+        {
+          body: {
+            contact,
+            method,
+            password: trimmedPassword,
+            verificationToken,
+          },
         },
-      });
+      );
 
       if (error) {
-        if (error instanceof FunctionsHttpError) throw await readFunctionError(error);
+        if (error instanceof FunctionsHttpError)
+          throw await readFunctionError(error);
         throw error;
       }
       assertNoFunctionError(data);
@@ -363,25 +382,25 @@ export default function SignUpScreen({
       }
 
       // Insert the profile row now that auth.users + session both exist.
-      const { error: insertError } = await (supabase
-        .from("users_table") as any)
-        .insert([
-          {
-            id: user.id,
-            email: user.email || null,
-            phone: user.phone || null,
-            role: role,
-            first_name: null,
-            middle_name: null,
-            last_name: null,
-            birth_date: null,
-            region: null,
-            province: null,
-            municipality: null,
-            barangay: null,
-            complete_address: null,
-          },
-        ]);
+      const { error: insertError } = await (
+        supabase.from("users_table") as any
+      ).insert([
+        {
+          id: user.id,
+          email: user.email || null,
+          phone: user.phone || null,
+          role: role,
+          first_name: null,
+          middle_name: null,
+          last_name: null,
+          birth_date: null,
+          region: null,
+          province: null,
+          municipality: null,
+          barangay: null,
+          complete_address: null,
+        },
+      ]);
 
       if (insertError) {
         throw insertError;
@@ -585,12 +604,6 @@ export default function SignUpScreen({
                 editable={!isProcessing}
               />
             </View>
-            {stage === "contact" && (
-              <Text style={styles.contactNote}>
-                Use a phone number that is not already linked to another GAWA account.
-                If you already have an account, sign in instead.
-              </Text>
-            )}
           </>
         ) : (
           <>
@@ -619,12 +632,6 @@ export default function SignUpScreen({
                 />
               )}
             </View>
-            {stage === "contact" && (
-              <Text style={styles.contactNote}>
-                Use an email address that is not already linked to another GAWA account.
-                If you already have an account, sign in instead.
-              </Text>
-            )}
           </>
         )}
 
@@ -660,7 +667,10 @@ export default function SignUpScreen({
 
         {stage === "verification" && (
           <TouchableOpacity
-            style={[styles.resendButton, isProcessing && styles.resendButtonDisabled]}
+            style={[
+              styles.resendButton,
+              isProcessing && styles.resendButtonDisabled,
+            ]}
             onPress={handleResendCode}
             activeOpacity={0.7}
             disabled={isProcessing}

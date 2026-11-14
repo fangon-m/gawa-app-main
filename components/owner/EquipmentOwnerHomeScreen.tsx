@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -63,6 +64,7 @@ export default function EquipmentOwnerHomeScreen() {
   const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
@@ -153,6 +155,15 @@ export default function EquipmentOwnerHomeScreen() {
   useFocusEffect(useCallback(() => { void loadDashboard(); }, [loadDashboard]));
   useAutoRefresh(loadDashboard);
 
+  const handleVerifiedAction = useCallback((action: () => void) => {
+    if (verificationStatus !== "verified") {
+      setShowVerificationModal(true);
+      return;
+    }
+
+    action();
+  }, [verificationStatus]);
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.heading}>Equipment Owner Dashboard</Text>
@@ -186,17 +197,17 @@ export default function EquipmentOwnerHomeScreen() {
             </View>
           </View>
 
-          {verificationStatus === "verified" && (
+          {verificationStatus !== null && (
             <View style={styles.quickActions}>
               <Text style={styles.sectionTitle}>Quick Actions</Text>
               <View style={styles.quickActionRow}>
                 <TouchableOpacity
                   style={styles.quickActionButton}
                   activeOpacity={0.85}
-                  onPress={() => router.push({
+                  onPress={() => handleVerifiedAction(() => router.push({
                     pathname: "/equipment-owner/rentals" as never,
                     params: { tab: "requests" },
-                  })}
+                  }))}
                 >
                   <View style={styles.quickActionLeft}>
                     <ClipboardList size={19} color="#FFFFFF" />
@@ -211,7 +222,7 @@ export default function EquipmentOwnerHomeScreen() {
                 <TouchableOpacity
                   style={styles.quickActionButton}
                   activeOpacity={0.85}
-                  onPress={() => router.push("/equipment-owner/rentals" as never)}
+                  onPress={() => handleVerifiedAction(() => router.push("/equipment-owner/rentals" as never))}
                 >
                   <View style={styles.quickActionLeft}>
                     <Package size={19} color="#FFFFFF" />
@@ -255,6 +266,54 @@ export default function EquipmentOwnerHomeScreen() {
           )}
         </>
       )}
+      <Modal
+        visible={showVerificationModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowVerificationModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {verificationStatus === "pending"
+                ? "Verification Pending"
+                : verificationStatus === "rejected"
+                  ? "Verification Rejected"
+                  : "Verify Your Identity"}
+            </Text>
+            <Text style={styles.modalMessage}>
+              {verificationStatus === "pending"
+                ? "Your verification is being reviewed. You’ll be able to access rentals once it’s approved."
+                : verificationStatus === "rejected"
+                  ? "Your verification request was not accepted. Please review it and resubmit."
+                  : "Please verify your identity before accessing rentals."}
+            </Text>
+            {verificationStatus !== "pending" && (
+              <TouchableOpacity
+                style={styles.modalPrimaryButton}
+                activeOpacity={0.85}
+                onPress={() => {
+                  setShowVerificationModal(false);
+                  router.push("/verify" as never);
+                }}
+              >
+                <Text style={styles.modalPrimaryButtonText}>
+                  {verificationStatus === "rejected" ? "Review Verification" : "Verify Now"}
+                </Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={styles.modalSecondaryButton}
+              activeOpacity={0.85}
+              onPress={() => setShowVerificationModal(false)}
+            >
+              <Text style={styles.modalSecondaryButtonText}>
+                {verificationStatus === "pending" ? "Close" : "Not Now"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -311,6 +370,14 @@ function createStyles(scale: number) {
     verificationText: { color: TEXT_MUTED, fontSize: 12 * scale, lineHeight: 17 * scale, marginBottom: 12 * scale },
     verifyButton: { borderRadius: 8 * scale, backgroundColor: ORANGE, paddingVertical: 10 * scale, alignItems: "center" },
     verifyButtonText: { color: "#FFFFFF", fontSize: 13 * scale, fontWeight: "700" },
+    modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center", padding: 24 * scale },
+    modalCard: { width: "100%", maxWidth: 360 * scale, borderRadius: 18 * scale, backgroundColor: "#FFFFFF", padding: 24 * scale, alignItems: "center" },
+    modalTitle: { color: TEXT_DARK, fontSize: 20 * scale, fontWeight: "800", textAlign: "center" },
+    modalMessage: { color: TEXT_MUTED, fontSize: 14 * scale, lineHeight: 21 * scale, textAlign: "center", marginTop: 10 * scale },
+    modalPrimaryButton: { width: "100%", borderRadius: 12 * scale, backgroundColor: ORANGE, paddingVertical: 13 * scale, alignItems: "center", marginTop: 20 * scale },
+    modalPrimaryButtonText: { color: "#FFFFFF", fontSize: 14 * scale, fontWeight: "700" },
+    modalSecondaryButton: { width: "100%", paddingVertical: 12 * scale, alignItems: "center", marginTop: 4 * scale },
+    modalSecondaryButtonText: { color: TEXT_MUTED, fontSize: 14 * scale, fontWeight: "600" },
     errorCard: { alignItems: "center", paddingVertical: 50 * scale },
     errorText: { color: TEXT_MUTED, fontSize: 13 * scale, textAlign: "center" },
     retryText: { color: ORANGE, fontSize: 13 * scale, fontWeight: "700", marginTop: 10 * scale },

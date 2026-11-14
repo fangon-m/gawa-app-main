@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -15,7 +14,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { isExpoGo } from "../lib/notifications";
 import { getSupabaseClient } from "../lib/supabase";
 import AppHeader from "./client/AppHeader";
 import BottomNav from "./client/BottomNav";
@@ -30,7 +28,6 @@ const SETTINGS_OPTIONS = [
   "Linked Bank Accounts",
   "Change Password",
   "Archives",
-  "Notifications",
   "Terms & Policies",
   "Contact Us",
   "Log Out",
@@ -119,11 +116,6 @@ export default function SettingsScreen() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
-  const [notificationPermission, setNotificationPermission] = useState<
-    string | null
-  >(null);
-  const [isRequestingNotifications, setIsRequestingNotifications] =
-    useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showLogoutConfirmation, setShowLogoutConfirmation] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -179,25 +171,6 @@ export default function SettingsScreen() {
       );
     } finally {
       setIsLoadingPersonalInformation(false);
-    }
-  }, []);
-
-  const loadNotificationPermission = useCallback(async () => {
-    if (isExpoGo()) {
-      setNotificationPermission("unavailable in Expo Go");
-      return;
-    }
-
-    try {
-      const Notifications = await import("expo-notifications");
-      const permission = await Notifications.getPermissionsAsync();
-      setNotificationPermission(permission.status);
-    } catch (error) {
-      console.error("Failed to check notification permission:", error);
-      showFeedback(
-        "Could not check notifications",
-        error instanceof Error ? error.message : "Please try again.",
-      );
     }
   }, []);
 
@@ -437,42 +410,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const requestNotifications = async () => {
-    if (isExpoGo()) {
-      showFeedback(
-        "Push notifications unavailable",
-        "Use a development or standalone build to enable push notifications.",
-      );
-      return;
-    }
-
-    setIsRequestingNotifications(true);
-    try {
-      const Notifications = await import("expo-notifications");
-      const permission = await Notifications.requestPermissionsAsync();
-      setNotificationPermission(permission.status);
-      if (permission.status === "granted") {
-        showFeedback(
-          "Notifications enabled",
-          "This device can receive GAWA notifications.",
-        );
-      } else {
-        showFeedback(
-          "Notifications not enabled",
-          "Allow notifications in your device settings to receive GAWA updates.",
-        );
-      }
-    } catch (error) {
-      console.error("Failed to request notification permission:", error);
-      showFeedback(
-        "Could not update notifications",
-        error instanceof Error ? error.message : "Please try again.",
-      );
-    } finally {
-      setIsRequestingNotifications(false);
-    }
-  };
-
   const logOut = async () => {
     setIsLoggingOut(true);
     try {
@@ -501,8 +438,6 @@ export default function SettingsScreen() {
     setActiveOption(option);
     if (option === "Personal Information") {
       void loadPersonalInformation();
-    } else if (option === "Notifications") {
-      void loadNotificationPermission();
     } else if (option === "Archives") {
       void loadArchivedAssignments();
     }
@@ -918,60 +853,6 @@ export default function SettingsScreen() {
               <Text style={styles.primaryButtonText}>Update password</Text>
             )}
           </TouchableOpacity>
-        </View>
-      );
-    }
-
-    if (activeOption === "Notifications") {
-      return (
-        <View style={styles.infoCard}>
-          <Text style={styles.infoTitle}>Device notifications</Text>
-          <Text style={styles.infoDescription}>
-            Permission status: {notificationPermission ?? "Checking"}
-          </Text>
-          {notificationPermission === "unavailable in Expo Go" ? (
-            <Text style={styles.infoDescription}>
-              Push notifications require a development or standalone build.
-            </Text>
-          ) : notificationPermission === "granted" ? (
-            <TouchableOpacity
-              style={styles.secondaryButton}
-              onPress={() => {
-                void Linking.openSettings().catch((error: unknown) => {
-                  console.error("Failed to open device settings:", error);
-                  showFeedback(
-                    "Could not open settings",
-                    error instanceof Error
-                      ? error.message
-                      : "Open notification settings on your device.",
-                  );
-                });
-              }}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.secondaryButtonText}>
-                Open device settings
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={[
-                styles.primaryButton,
-                isRequestingNotifications && styles.disabledButton,
-              ]}
-              onPress={requestNotifications}
-              disabled={isRequestingNotifications}
-              activeOpacity={0.85}
-            >
-              {isRequestingNotifications ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryButtonText}>
-                  Enable notifications
-                </Text>
-              )}
-            </TouchableOpacity>
-          )}
         </View>
       );
     }
