@@ -124,7 +124,10 @@ export default function EquipmentOwnerListingsScreen() {
               key={listing.listing_id}
               style={styles.card}
               activeOpacity={0.8}
-              onPress={() => router.push({ pathname: "/listings/[equipmentId]" as never, params: { equipmentId: listing.listing_id } })}
+              onPress={() => router.push({
+                pathname: "/listings/[equipmentId]" as never,
+                params: { equipmentId: listing.listing_id, ownerView: "true" },
+              })}
             >
               {listing.equipment_images_url?.[0] ? (
                 <Image source={{ uri: listing.equipment_images_url[0] }} style={styles.image} resizeMode="cover" />

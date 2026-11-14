@@ -64,7 +64,8 @@ type Skill = {
 
 function resolveIcon(iconName: string | null): LucideIcon {
   if (!iconName) return FALLBACK_ICON;
-  const Icon = (LucideIcons as unknown as Record<string, LucideIcon>)[iconName];
+  const resolvedIconName = iconName === "Mop" ? "BrushCleaning" : iconName;
+  const Icon = (LucideIcons as unknown as Record<string, LucideIcon>)[resolvedIconName];
   return Icon ?? FALLBACK_ICON;
 }
 
@@ -481,8 +482,8 @@ export default function WorkerHomeScreen({
       return;
     }
 
-    router.push(`/${role}/equipment` as never);
-  }, [isVerificationLoaded, role, verificationStatus]);
+    router.push("/listings" as never);
+  }, [isVerificationLoaded, verificationStatus]);
 
   const handleVerifiedAction = useCallback((action: () => void) => {
     if (!isVerificationLoaded) {

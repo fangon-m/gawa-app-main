@@ -458,10 +458,13 @@ export default function EquipmentListingDetailScreen({ listingId }: { listingId:
                   selectedRentalPeriod === "day" && styles.selectedRentalPeriod,
                   (listing.status !== "available" || listing.stock <= 1) && styles.disabledRentalPeriod,
                 ]}
-                disabled={listing.status !== "available" || listing.stock <= 1}
+                disabled={isCurrentUserOwner || listing.status !== "available" || listing.stock <= 1}
                 activeOpacity={0.85}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: selectedRentalPeriod === "day" }}
+                accessibilityState={{
+                  selected: selectedRentalPeriod === "day",
+                  disabled: isCurrentUserOwner || listing.status !== "available" || listing.stock <= 1,
+                }}
                 onPress={() => setSelectedRentalPeriod("day")}
               >
                 <View style={styles.rentalPeriodText}>
@@ -477,10 +480,13 @@ export default function EquipmentListingDetailScreen({ listingId }: { listingId:
                     selectedRentalPeriod === "week" && styles.selectedRentalPeriod,
                     (listing.status !== "available" || listing.stock <= 1) && styles.disabledRentalPeriod,
                   ]}
-                  disabled={listing.status !== "available" || listing.stock <= 1}
+                  disabled={isCurrentUserOwner || listing.status !== "available" || listing.stock <= 1}
                   activeOpacity={0.85}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: selectedRentalPeriod === "week" }}
+                  accessibilityState={{
+                    selected: selectedRentalPeriod === "week",
+                    disabled: isCurrentUserOwner || listing.status !== "available" || listing.stock <= 1,
+                  }}
                   onPress={() => setSelectedRentalPeriod("week")}
                 >
                   <View style={styles.rentalPeriodText}>

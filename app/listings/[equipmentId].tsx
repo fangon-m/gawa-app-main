@@ -5,13 +5,16 @@ import BottomNav from "../../components/client/BottomNav";
 import EquipmentListingDetailScreen from "../../components/client/EquipmentListingDetailScreen";
 
 export default function EquipmentListingRoute() {
-  const { equipmentId } = useLocalSearchParams<{ equipmentId: string }>();
+  const { equipmentId, ownerView } = useLocalSearchParams<{
+    equipmentId: string;
+    ownerView?: string;
+  }>();
 
   return (
     <View style={styles.container}>
       <AppHeader />
       <EquipmentListingDetailScreen listingId={equipmentId} />
-      <BottomNav />
+      <BottomNav workerRole={ownerView === "true" ? "equipment_owner" : undefined} />
     </View>
   );
 }

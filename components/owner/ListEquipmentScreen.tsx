@@ -45,6 +45,11 @@ type EquipmentDraft = {
   paymentMethod: string[];
 };
 
+type Skill = {
+  skill_id: string;
+  skill_name: string;
+};
+
 type EditableEquipmentListing = {
   owner_id: string;
   equipment_name: string;
@@ -98,8 +103,36 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
   const [isLoadingListing, setIsLoadingListing] = useState(isEditing);
   const [listingLoadFailed, setListingLoadFailed] = useState(false);
   const [isConditionDropdownOpen, setIsConditionDropdownOpen] = useState(false);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [isLoadingSkills, setIsLoadingSkills] = useState(true);
+  const [isSkillsDropdownOpen, setIsSkillsDropdownOpen] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const loadSkills = async () => {
+      try {
+        const { data, error } = await getSupabaseClient()
+          .from("skills")
+          .select("skill_id, skill_name")
+          .order("skill_name", { ascending: true });
+        if (error) throw error;
+        if (isCurrent) setSkills((data ?? []) as Skill[]);
+      } catch (error) {
+        console.error("Failed to load equipment skills:", error);
+        if (isCurrent) setErrorMessage("Could not load equipment categories. Please try again.");
+      } finally {
+        if (isCurrent) setIsLoadingSkills(false);
+      }
+    };
+
+    void loadSkills();
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!listingId) return;
@@ -129,11 +162,19 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
           .from("equipment_requests")
           .select("request_id", { count: "exact", head: true })
           .eq("listing_id", listingId)
-          .eq("owner_id", user.id);
+          .eq("owner_id", user.id)
+          .in("request_status", ["pending", "approved"])
+          .is("returned_at", null);
         if (requestError) throw requestError;
         if ((count ?? 0) > 0) {
           throw new Error("This listing has a rental request and can no longer be edited.");
         }
+
+        const { data: listingSkills, error: skillsError } = await supabase
+          .from("equipment_listing_skills")
+          .select("skill_id")
+          .eq("listing_id", listingId);
+        if (skillsError) throw skillsError;
 
         const listing = data as EditableEquipmentListing;
         const images = listing.equipment_images_url ?? [];
@@ -154,6 +195,9 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
           });
           setImageUris(images);
           setOriginalImageUris(images);
+          setSelectedSkillIds(
+            ((listingSkills ?? []) as { skill_id: string }[]).map((skill) => skill.skill_id)
+          );
         }
       } catch (error) {
         console.error("Failed to load equipment listing for editing:", error);
@@ -185,6 +229,15 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
       ? draft.paymentMethod.filter((selected) => selected !== method)
       : [...draft.paymentMethod, method];
     updateDraft("paymentMethod", nextMethods);
+  };
+
+  const toggleSkill = (skillId: string) => {
+    setSelectedSkillIds((current) =>
+      current.includes(skillId)
+        ? current.filter((selectedId) => selectedId !== skillId)
+        : [...current, skillId]
+    );
+    setErrorMessage(null);
   };
 
   const pickImages = async () => {
@@ -237,10 +290,6 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
       setErrorMessage("Available stock and number of items must be whole numbers greater than zero.");
       return;
     }
-    if (stock > numberOfItems) {
-      setErrorMessage("Available stock cannot exceed the number of items.");
-      return;
-    }
     const weight = draft.weight.trim() ? Number(draft.weight) : null;
     if (weight !== null && (!Number.isFinite(weight) || weight < 0)) {
       setErrorMessage("Weight must be a valid number greater than or equal to zero.");
@@ -281,9 +330,6 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
     try {
       stock = parseNumber(draft.stock, "Available stock", true, true)!;
       numberOfItems = parseNumber(draft.numberOfItems, "Number of items", true, true)!;
-      if (stock > numberOfItems) {
-        throw new Error("Available stock cannot exceed the number of items.");
-      }
       dayPricing = parseNumber(draft.dayPricing, "Day price", true)!;
       weekPricing = parseNumber(draft.weekPricing, "Week price", false);
       weight = parseNumber(draft.weight, "Weight", false);
@@ -297,6 +343,7 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
     setIsSubmitting(true);
     const uploadedImagePaths: string[] = [];
     let listingSaved = false;
+    let savedListingId: string | null = isEditing && listingId ? listingId : null;
     try {
       const supabase = getSupabaseClient();
       const { data: { user }, error: userError } = await supabase.auth.getUser();
@@ -319,7 +366,9 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
           .from("equipment_requests")
           .select("request_id", { count: "exact", head: true })
           .eq("listing_id", listingId)
-          .eq("owner_id", user.id);
+          .eq("owner_id", user.id)
+          .in("request_status", ["pending", "approved"])
+          .is("returned_at", null);
         if (requestError) throw requestError;
         if ((count ?? 0) > 0) throw new Error("This listing has a rental request and can no longer be edited.");
       } else {
@@ -391,7 +440,9 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
           .from("equipment_requests")
           .select("request_id", { count: "exact", head: true })
           .eq("listing_id", listingId)
-          .eq("owner_id", user.id);
+          .eq("owner_id", user.id)
+          .in("request_status", ["pending", "approved"])
+          .is("returned_at", null);
         if (latestRequestError) throw latestRequestError;
         if ((count ?? 0) > 0) {
           throw new Error("This listing has a rental request and can no longer be edited.");
@@ -406,14 +457,43 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
           .maybeSingle();
         if (updateError) throw updateError;
         if (!data) throw new Error("The listing could not be updated.");
+        savedListingId = data.listing_id;
       } else {
-        const { error: insertError } = await supabase.from("equipment_listings").insert({
-          owner_id: user.id,
-          ...listingValues,
-          equipment_images_url: imageUrls.length > 0 ? imageUrls : null,
-          status: "available",
-        });
+        const { data, error: insertError } = await supabase
+          .from("equipment_listings")
+          .insert({
+            owner_id: user.id,
+            ...listingValues,
+            equipment_images_url: imageUrls.length > 0 ? imageUrls : null,
+            status: "available",
+          })
+          .select("listing_id")
+          .single();
         if (insertError) throw insertError;
+        if (!data) throw new Error("The listing could not be created.");
+        savedListingId = data.listing_id;
+      }
+
+      if (!savedListingId) {
+        throw new Error("The listing ID was not returned.");
+      }
+
+      const { error: deleteSkillsError } = await supabase
+        .from("equipment_listing_skills")
+        .delete()
+        .eq("listing_id", savedListingId);
+      if (deleteSkillsError) throw deleteSkillsError;
+
+      if (selectedSkillIds.length > 0) {
+        const { error: insertSkillsError } = await supabase
+          .from("equipment_listing_skills")
+          .insert(
+            selectedSkillIds.map((skillId) => ({
+              listing_id: savedListingId,
+              skill_id: skillId,
+            }))
+          );
+        if (insertSkillsError) throw insertSkillsError;
       }
       listingSaved = true;
 
@@ -426,7 +506,10 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
           const { error: cleanupError } = await storage.remove(removedImagePaths);
           if (cleanupError) console.error("Failed to remove replaced equipment listing images:", cleanupError);
         }
-        router.replace({ pathname: "/listings/[equipmentId]" as never, params: { equipmentId: listingId } });
+        router.replace({
+          pathname: "/listings/[equipmentId]" as never,
+          params: { equipmentId: listingId, ownerView: "true" },
+        });
       } else {
         router.replace("/equipment-owner/listings" as never);
       }
@@ -436,6 +519,15 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
         const { error: cleanupError } = await getSupabaseClient()
           .storage.from(IMAGES_BUCKET).remove(uploadedImagePaths);
         if (cleanupError) console.error("Failed to clean up equipment listing images:", cleanupError);
+      }
+      if (!listingSaved && savedListingId && !isEditing) {
+        const { error: listingCleanupError } = await getSupabaseClient()
+          .from("equipment_listings")
+          .delete()
+          .eq("listing_id", savedListingId);
+        if (listingCleanupError) {
+          console.error("Failed to clean up equipment listing after save failure:", listingCleanupError);
+        }
       }
       setErrorMessage(error instanceof Error && error.message.includes("rental request")
         ? error.message
@@ -512,6 +604,59 @@ export default function ListEquipmentScreen({ listingId }: { listingId?: string 
                 </View>
               </View>
               <FormField label="Equipment Description" required value={draft.description} onChangeText={(value) => updateDraft("description", value)} placeholder="Be as detailed as possible" multiline styles={styles} />
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Equipment Categories / Trades</Text>
+                {isLoadingSkills ? (
+                  <ActivityIndicator color={ORANGE} />
+                ) : skills.length === 0 ? (
+                  <Text style={styles.emptySkillsText}>No categories available.</Text>
+                ) : (
+                  <View style={styles.dropdownWrapper}>
+                    <TouchableOpacity
+                      style={styles.dropdownTrigger}
+                      onPress={() => setIsSkillsDropdownOpen((isOpen) => !isOpen)}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Select equipment categories or trades"
+                      accessibilityState={{ expanded: isSkillsDropdownOpen }}
+                    >
+                      <Text style={selectedSkillIds.length > 0 ? styles.dropdownValue : styles.dropdownPlaceholder} numberOfLines={1}>
+                        {selectedSkillIds.length > 0
+                          ? skills.filter((skill) => selectedSkillIds.includes(skill.skill_id)).map((skill) => skill.skill_name).join(", ")
+                          : "Select categories or trades"}
+                      </Text>
+                      <ChevronDown
+                        size={18}
+                        color={TEXT_MUTED}
+                        style={isSkillsDropdownOpen ? styles.chevronUp : undefined}
+                      />
+                    </TouchableOpacity>
+                    {isSkillsDropdownOpen && (
+                      <View style={styles.dropdownOptions}>
+                        {skills.map((skill) => {
+                          const selected = selectedSkillIds.includes(skill.skill_id);
+                          return (
+                            <TouchableOpacity
+                              key={skill.skill_id}
+                              style={styles.skillOption}
+                              onPress={() => toggleSkill(skill.skill_id)}
+                              activeOpacity={0.75}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: selected }}
+                            >
+                              <View style={[styles.checkbox, selected && styles.checkboxChecked]}>
+                                {selected && <Check size={13} color="#FFFFFF" />}
+                              </View>
+                              <Text style={styles.skillOptionLabel}>{skill.skill_name}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
 
               <View style={styles.field}>
                 <Text style={styles.label}>Equipment Images<Text style={styles.required}>*</Text> <Text style={styles.helperText}>(Add at least 2 images)</Text></Text>
@@ -711,6 +856,9 @@ function createStyles(scale: number) {
     dropdownOptions: { borderWidth: 1, borderColor: BORDER, borderTopWidth: 0, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, backgroundColor: "#FFFFFF" },
     dropdownOption: { minHeight: 42 * scale, justifyContent: "center", paddingHorizontal: 11 * scale, borderTopWidth: 1, borderTopColor: "#F0F1F4" },
     dropdownOptionText: { color: TEXT_DARK, fontSize: 12 * scale },
+    skillOption: { flexDirection: "row", alignItems: "center", gap: 9 * scale, minHeight: 42 * scale, paddingHorizontal: 11 * scale, paddingVertical: 9 * scale, borderTopWidth: 1, borderTopColor: "#F0F1F4" },
+    skillOptionLabel: { color: TEXT_DARK, fontSize: 12 * scale },
+    emptySkillsText: { color: TEXT_MUTED, fontSize: 12 * scale },
     multilineInput: { minHeight: 95 * scale, textAlignVertical: "top" },
     imageSlots: { flexDirection: "row", gap: 8 * scale },
     imageSlot: { flex: 1, aspectRatio: 1, position: "relative" },

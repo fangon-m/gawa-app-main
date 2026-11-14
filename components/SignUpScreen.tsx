@@ -7,6 +7,7 @@ import {
   Image,
   Modal,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -39,6 +40,28 @@ const ALL_ROLES_IMAGE = require("../assets/images/roles/all.png");
 
 type Method = "phone" | "email";
 type Stage = "contact" | "verification" | "password";
+type LegalDocument = "terms" | "privacy";
+
+const legalDocumentDetails = {
+  terms: {
+    title: "GAWA Terms of Service",
+    content:
+      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.\n\n" +
+      "Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos.\n\n" +
+      "Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.\n\n" +
+      "Proin ut ligula vel nunc egestas porttitor. Morbi lectus risus, iaculis vel, suscipit quis, luctus non, massa. Fusce ac turpis quis ligula lacinia aliquet. Mauris ipsum. Nulla metus metus, ullamcorper vel, tincidunt sed, euismod in, nibh.\n\n" +
+      "Quisque volutpat condimentum velit. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Nam nec ante. Sed lacinia, urna non tincidunt mattis, tortor neque adipiscing diam, a cursus ipsum ante quis turpis.",
+  },
+  privacy: {
+    title: "GAWA Privacy Policy",
+    content:
+      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Donec quam felis, ultricies nec, pellentesque eu, pretium quis, sem. Nulla consequat massa quis enim. Donec pede justo, fringilla vel, aliquet nec.\n\n" +
+      "Nullam dictum felis eu pede mollis pretium. Integer tincidunt. Cras dapibus. Vivamus elementum semper nisi. Aenean vulputate eleifend tellus. Aenean leo ligula, porttitor eu, consequat vitae, eleifend ac, enim.\n\n" +
+      "Aliquam lorem ante, dapibus in, viverra quis, feugiat a, tellus. Phasellus viverra nulla ut metus varius laoreet. Quisque rutrum. Aenean imperdiet. Etiam ultricies nisi vel augue. Curabitur ullamcorper ultricies nisi.\n\n" +
+      "Nam eget dui. Etiam rhoncus. Maecenas tempus, tellus eget condimentum rhoncus, sem quam semper libero, sit amet adipiscing sem neque sed ipsum. Nam quam nunc, blandit vel, luctus pulvinar, hendrerit id, lorem.\n\n" +
+      "Maecenas nec odio et ante tincidunt tempus. Donec vitae sapien ut libero venenatis faucibus. Nullam quis ante. Etiam sit amet orci eget eros faucibus tincidunt. Duis leo. Sed fringilla mauris sit amet nibh.",
+  },
+} as const;
 
 function normalizePhoneNumber(value: string) {
   const digits = value.replace(/\D/g, "");
@@ -184,6 +207,10 @@ export default function SignUpScreen({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [hasAgreedToTerms, setHasAgreedToTerms] = useState(false);
+  const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(
+    null,
+  );
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [showSuccessModal, setShowSuccessModal] = useState(false);
@@ -203,7 +230,8 @@ export default function SignUpScreen({
     : stage === "password"
       ? password.trim().length > 0 &&
         confirmPassword.trim().length > 0 &&
-        password === confirmPassword
+        password === confirmPassword &&
+        hasAgreedToTerms
       : stage === "verification"
         ? contactHasChanged
           ? contactIsValid
@@ -620,16 +648,30 @@ export default function SignUpScreen({
               />
 
               {stage === "verification" && (
-                <TextInput
-                  style={styles.codeInput}
-                  value={confirmationCode}
-                  onChangeText={setConfirmationCode}
-                  placeholder="XXXXXX"
-                  placeholderTextColor="#C7CBDA"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  editable={!isProcessing}
-                />
+                <View style={styles.codeRow}>
+                  <TextInput
+                    style={styles.codeInput}
+                    value={confirmationCode}
+                    onChangeText={setConfirmationCode}
+                    placeholder="XXXXXX"
+                    placeholderTextColor="#C7CBDA"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    editable={!isProcessing}
+                  />
+                  <TouchableOpacity
+                    style={[
+                      styles.resendButton,
+                      styles.resendButtonInline,
+                      isProcessing && styles.resendButtonDisabled,
+                    ]}
+                    onPress={handleResendCode}
+                    activeOpacity={0.7}
+                    disabled={isProcessing}
+                  >
+                    <Text style={styles.resendLink}>Resend OTP</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           </>
@@ -637,16 +679,73 @@ export default function SignUpScreen({
 
         {method === "phone" && stage === "verification" && (
           <View style={styles.codeOnlyRow}>
-            <TextInput
-              style={styles.codeInput}
-              value={confirmationCode}
-              onChangeText={setConfirmationCode}
-              placeholder="XXXX"
-              placeholderTextColor="#C7CBDA"
-              keyboardType="number-pad"
-              maxLength={6}
-              editable={!isProcessing}
-            />
+            <View style={styles.codeRow}>
+              <TextInput
+                style={styles.codeInput}
+                value={confirmationCode}
+                onChangeText={setConfirmationCode}
+                placeholder="XXXX"
+                placeholderTextColor="#C7CBDA"
+                keyboardType="number-pad"
+                maxLength={6}
+                editable={!isProcessing}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.resendButton,
+                  styles.resendButtonInline,
+                  isProcessing && styles.resendButtonDisabled,
+                ]}
+                onPress={handleResendCode}
+                activeOpacity={0.7}
+                disabled={isProcessing}
+              >
+                <Text style={styles.resendLink}>Resend OTP</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {stage === "password" && (
+          <View style={styles.termsRow}>
+            <TouchableOpacity
+              onPress={() => setHasAgreedToTerms((value) => !value)}
+              activeOpacity={0.7}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: hasAgreedToTerms }}
+            >
+              <View
+                style={[
+                  styles.checkbox,
+                  hasAgreedToTerms && styles.checkboxChecked,
+                ]}
+              >
+                {hasAgreedToTerms && (
+                  <MaterialCommunityIcons
+                    name="check"
+                    size={14}
+                    color="#FFFFFF"
+                  />
+                )}
+              </View>
+            </TouchableOpacity>
+            <Text style={styles.termsText}>
+              By signing up, you agree to{" "}
+              <Text
+                style={styles.termsLink}
+                onPress={() => setLegalDocument("terms")}
+              >
+                GAWA Terms of Service
+              </Text>{" "}
+              and{" "}
+              <Text
+                style={styles.termsLink}
+                onPress={() => setLegalDocument("privacy")}
+              >
+                Privacy Policy
+              </Text>
+              .
+            </Text>
           </View>
         )}
 
@@ -665,32 +764,7 @@ export default function SignUpScreen({
           </Text>
         </TouchableOpacity>
 
-        {stage === "verification" && (
-          <TouchableOpacity
-            style={[
-              styles.resendButton,
-              isProcessing && styles.resendButtonDisabled,
-            ]}
-            onPress={handleResendCode}
-            activeOpacity={0.7}
-            disabled={isProcessing}
-          >
-            <Text style={styles.resendLink}>Resend OTP</Text>
-          </TouchableOpacity>
-        )}
 
-        {stage !== "verification" && (
-          <Text
-            style={[
-              styles.termsText,
-              stage === "password" && styles.passwordTermsText,
-            ]}
-          >
-            By signing up, you agree to{" "}
-            <Text style={styles.termsLink}>GAWA Terms of Service</Text> and{" "}
-            <Text style={styles.termsLink}>Privacy Policy</Text>.
-          </Text>
-        )}
 
         {stage !== "password" && (
           <TouchableOpacity
@@ -750,6 +824,48 @@ export default function SignUpScreen({
             >
               <Text style={styles.modalButtonText}>Go to Login</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={legalDocument !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLegalDocument(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.legalModalCard}>
+            <View style={styles.legalModalHeader}>
+              <Text style={styles.legalModalTitle}>
+                {legalDocument
+                  ? legalDocumentDetails[legalDocument].title
+                  : ""}
+              </Text>
+              <TouchableOpacity
+                style={styles.legalModalCloseButton}
+                onPress={() => setLegalDocument(null)}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Close document"
+              >
+                <MaterialCommunityIcons
+                  name="close"
+                  size={18}
+                  color="#1A1A1A"
+                />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.legalModalScroll}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.legalModalBody}>
+                {legalDocument
+                  ? legalDocumentDetails[legalDocument].content
+                  : ""}
+              </Text>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -913,6 +1029,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   codeInput: {
+    flex: 1,
     height: clamp(height * 0.06, 46, 54),
     backgroundColor: SLATE_LIGHT,
     borderRadius: 10,
@@ -922,6 +1039,11 @@ const styles = StyleSheet.create({
   },
   codeOnlyRow: {
     marginBottom: 20,
+  },
+  codeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
 
   // Submit
@@ -943,16 +1065,35 @@ const styles = StyleSheet.create({
   termsText: {
     fontSize: scaleFont(11),
     color: "#ABABAB",
-    textAlign: "center",
+    textAlign: "left",
     lineHeight: scaleFont(17),
     paddingHorizontal: 12,
   },
-  passwordTermsText: {
-    marginBottom: -42,
+  termsRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginBottom: 16,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderWidth: 1,
+    borderColor: "#B8C0CD",
+    borderRadius: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    marginTop: 1,
+  },
+  checkboxChecked: {
+    borderColor: ORANGE,
+    backgroundColor: ORANGE,
   },
   termsLink: {
     fontWeight: "700",
     color: "#6B6B6B",
+    textDecorationLine: "underline",
   },
   errorText: {
     fontSize: 12,
@@ -970,6 +1111,13 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     marginBottom: 14,
     marginTop: 24,
+  },
+  resendButtonInline: {
+    flexShrink: 0,
+    marginTop: 0,
+    marginBottom: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 15,
   },
   resendButtonDisabled: {
     opacity: 0.55,
@@ -1058,5 +1206,43 @@ const styles = StyleSheet.create({
     fontSize: scaleFont(14),
     fontWeight: "700",
     color: "#FFFFFF",
+  },
+  legalModalCard: {
+    width: "100%",
+    maxWidth: 360,
+    maxHeight: "75%",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+  },
+  legalModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 16,
+  },
+  legalModalTitle: {
+    flex: 1,
+    fontSize: scaleFont(17),
+    fontWeight: "700",
+    color: "#1A1A1A",
+  },
+  legalModalCloseButton: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#D7DAE2",
+    borderRadius: 17,
+  },
+  legalModalScroll: {
+    flexGrow: 0,
+  },
+  legalModalBody: {
+    color: "#3F4C6B",
+    fontSize: scaleFont(14),
+    lineHeight: scaleFont(22),
   },
 });

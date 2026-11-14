@@ -537,8 +537,15 @@ export default function LoginScreen({
         await routeByRole(user.id);
       }
     } catch (error) {
-      console.error("Login failed:", error);
-      setErrorMessage(formatAuthError(error, "Unable to sign in."));
+      const message =
+        error instanceof Error
+          ? error.message
+          : formatAuthError(error, "Unable to sign in.");
+      setErrorMessage(message);
+
+      if (!/invalid login credentials|invalid credentials/i.test(message)) {
+        console.error("Login failed:", error);
+      }
     } finally {
       setIsProcessing(false);
     }

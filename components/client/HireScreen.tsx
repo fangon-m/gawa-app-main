@@ -29,7 +29,8 @@ const FALLBACK_ICON: LucideIcon = Wrench;
 
 function resolveIcon(iconName: string | null): LucideIcon {
   if (!iconName) return FALLBACK_ICON;
-  const Icon = (LucideIcons as unknown as Record<string, LucideIcon>)[iconName];
+  const resolvedIconName = iconName === "Mop" ? "BrushCleaning" : iconName;
+  const Icon = (LucideIcons as unknown as Record<string, LucideIcon>)[resolvedIconName];
   return Icon ?? FALLBACK_ICON;
 }
 
