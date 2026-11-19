@@ -2,18 +2,37 @@ import { router, Stack } from "expo-router";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef, useState } from "react";
+import {
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { getSupabaseClient } from "../lib/supabase";
 import { enforceUserSuspension } from "../lib/suspension";
+import {
+  AccountPrompt,
+  resolveAccountPrompt,
+  subscribeToAccountPrompt,
+} from "../lib/accountPrompt";
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const [accountPrompt, setAccountPrompt] = useState<AccountPrompt | null>(
+    null,
+  );
   const mustOpenLogin = useRef(false);
   const [fontsLoaded] = useFonts({
     "MirandaSans-Regular": require("../assets/fonts/MirandaSans-Regular.ttf"),
     "MirandaSans-Bold": require("../assets/fonts/MirandaSans-Bold.ttf"),
   });
+
+  useEffect(() => {
+    return subscribeToAccountPrompt(setAccountPrompt);
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded) {
@@ -93,17 +112,115 @@ export default function RootLayout() {
     }
   }, [isCheckingSession]);
 
-  if (!fontsLoaded || isCheckingSession) {
+  if (!fontsLoaded) {
     return null;
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
-      <Stack.Screen name="onboarding" />
-      <Stack.Screen name="role-select" />
-      <Stack.Screen name="login" options={{ animation: "none" }} />
-      <Stack.Screen name="signup-form" options={{ animation: "none" }} />
-    </Stack>
+    <>
+      {!isCheckingSession ? (
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="onboarding" />
+          <Stack.Screen name="role-select" />
+          <Stack.Screen name="login" options={{ animation: "none" }} />
+          <Stack.Screen name="signup-form" options={{ animation: "none" }} />
+        </Stack>
+      ) : null}
+      <Modal visible={accountPrompt !== null} transparent animationType="fade">
+        <View style={promptStyles.overlay}>
+          <View style={promptStyles.card}>
+            <Text style={promptStyles.title}>{accountPrompt?.title}</Text>
+            <Text style={promptStyles.message}>{accountPrompt?.message}</Text>
+            <View style={promptStyles.actions}>
+              {accountPrompt?.cancelLabel ? (
+                <TouchableOpacity
+                  style={promptStyles.cancelButton}
+                  onPress={() => resolveAccountPrompt(false)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={promptStyles.cancelText}>
+                    {accountPrompt.cancelLabel}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                style={promptStyles.confirmButton}
+                onPress={() => resolveAccountPrompt(true)}
+                activeOpacity={0.85}
+              >
+                <Text style={promptStyles.confirmText}>
+                  {accountPrompt?.confirmLabel ?? "OK"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
+
+const promptStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+  },
+  card: {
+    width: "100%",
+    maxWidth: 380,
+    padding: 22,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+  },
+  title: {
+    color: "#1A1A1A",
+    fontSize: 17,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  message: {
+    marginTop: 10,
+    marginBottom: 18,
+    color: "#7A7F8C",
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+  },
+  actions: {
+    flexDirection: "column",
+    gap: 10,
+  },
+  cancelButton: {
+    width: "100%",
+    minHeight: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: "#D8DBE3",
+    borderRadius: 8,
+  },
+  cancelText: {
+    color: "#1A1A1A",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  confirmButton: {
+    width: "100%",
+    minHeight: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    backgroundColor: "#E87B3E",
+  },
+  confirmText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+});

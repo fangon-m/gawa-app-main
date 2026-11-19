@@ -1,6 +1,11 @@
 import { router } from "expo-router";
 import { ArrowLeft, Trash2 } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -14,6 +19,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { requestAccountPrompt } from "../lib/accountPrompt";
 import { getSupabaseClient } from "../lib/supabase";
 import AppHeader from "./client/AppHeader";
 import BottomNav from "./client/BottomNav";
@@ -28,6 +34,7 @@ const SETTINGS_OPTIONS = [
   "Linked Bank Accounts",
   "Change Password",
   "Archives",
+  "Account Management",
   "Terms & Policies",
   "Contact Us",
   "Log Out",
@@ -118,6 +125,18 @@ export default function SettingsScreen() {
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showLogoutConfirmation, setShowLogoutConfirmation] = useState(false);
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountPasswordError, setAccountPasswordError] = useState("");
+  const [showAccountVerification, setShowAccountVerification] = useState(false);
+  const [showAccountDeletionConfirmation, setShowAccountDeletionConfirmation] =
+    useState(false);
+  const [isProcessingAccountAction, setIsProcessingAccountAction] =
+    useState(false);
+  const [deactivationBlockers, setDeactivationBlockers] = useState<string[]>(
+    [],
+  );
+  const [isLoadingAccountBlockers, setIsLoadingAccountBlockers] =
+    useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [workerRole, setWorkerRole] = useState<
     "talent" | "contractor" | "equipment_owner" | undefined
@@ -429,6 +448,215 @@ export default function SettingsScreen() {
     }
   };
 
+  const verifyAccountPassword = async () => {
+    const supabase = getSupabaseClient();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+    if (userError) throw userError;
+    if (!user) throw new Error("You must be signed in to manage your account.");
+    if (!accountPassword) throw new Error("Enter your password to continue.");
+
+    if (user.email) {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: accountPassword,
+      });
+      if (error) throw new Error("Password is incorrect.");
+      return;
+    }
+
+    if (user.phone) {
+      const { error } = await supabase.auth.signInWithPassword({
+        phone: user.phone,
+        password: accountPassword,
+      });
+      if (error) throw new Error("Password is incorrect.");
+      return;
+    }
+
+    throw new Error("This account has no verified login contact.");
+  };
+
+  const deactivateAccount = async () => {
+    setIsProcessingAccountAction(true);
+    setAccountPasswordError("");
+    try {
+      const supabase = getSupabaseClient();
+      await verifyAccountPassword();
+      const { error } = await supabase.rpc("deactivate_current_account");
+      if (error) throw error;
+
+      setShowAccountVerification(false);
+      setAccountPassword("");
+      setAccountPasswordError("");
+      await supabase.auth.signOut({ scope: "local" });
+      router.replace("/login" as never);
+    } catch (error) {
+      if (error instanceof Error && error.message === "Password is incorrect.") {
+        setAccountPasswordError(error.message);
+        return;
+      }
+      setAccountPasswordError(
+        error instanceof Error
+          ? error.message
+          : "Could not deactivate account. Please try again.",
+      );
+    } finally {
+      setIsProcessingAccountAction(false);
+    }
+  };
+
+  const requestAccountDeletion = async () => {
+    setIsProcessingAccountAction(true);
+    setAccountPasswordError("");
+    try {
+      const supabase = getSupabaseClient();
+      await verifyAccountPassword();
+      const { data: scheduledFor, error } = await supabase.rpc(
+        "request_account_deletion",
+      );
+      if (error) throw error;
+
+      setShowAccountDeletionConfirmation(false);
+      setAccountPassword("");
+      const scheduledDate = new Date(scheduledFor);
+      const dateText = Number.isNaN(scheduledDate.getTime())
+        ? "30 days from now"
+        : scheduledDate.toLocaleDateString();
+      await requestAccountPrompt({
+        title: "Deletion scheduled",
+        message: `Your account will be permanently deleted on ${dateText}. Sign in before then to review your account status.`,
+        confirmLabel: "OK",
+      });
+      await logOut();
+    } catch (error) {
+      if (error instanceof Error && error.message === "Password is incorrect.") {
+        setAccountPasswordError(error.message);
+        return;
+      }
+      console.error("Failed to schedule account deletion:", error);
+      setShowAccountDeletionConfirmation(false);
+      setAccountPassword("");
+      showFeedback(
+        "Could not schedule account deletion",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    } finally {
+      setIsProcessingAccountAction(false);
+    }
+  };
+
+  const loadAccountDeactivationBlockers = async () => {
+    setIsLoadingAccountBlockers(true);
+    try {
+      const supabase = getSupabaseClient();
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!user)
+        throw new Error("You must be signed in to manage your account.");
+
+      const [
+        clientMatchesResult,
+        workerMatchesResult,
+        renterRentalsResult,
+        ownerRentalsResult,
+        openPostsResult,
+        workerProposalsResult,
+      ] = await Promise.all([
+        supabase
+          .from("job_matches")
+          .select("job_match_id", { count: "exact", head: true })
+          .eq("client_id", user.id)
+          .not("status", "in", "(completed,cancelled,declined)"),
+        supabase
+          .from("job_matches")
+          .select("job_match_id", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .not("status", "in", "(completed,cancelled,declined)"),
+        supabase
+          .from("equipment_rentals")
+          .select("rental_id", { count: "exact", head: true })
+          .eq("renter_id", user.id)
+          .eq("rental_status", "active"),
+        supabase
+          .from("equipment_rentals")
+          .select("rental_id", { count: "exact", head: true })
+          .eq("owner_id", user.id)
+          .eq("rental_status", "active"),
+        supabase
+          .from("job_posts")
+          .select("job_post_id")
+          .eq("client_id", user.id)
+          .eq("job_status", "open"),
+        supabase
+          .from("job_proposals")
+          .select("proposal_id", { count: "exact", head: true })
+          .eq("proposer_id", user.id)
+          .in("status", ["pending", "countered"]),
+      ]);
+
+      const results = [
+        clientMatchesResult,
+        workerMatchesResult,
+        renterRentalsResult,
+        ownerRentalsResult,
+        openPostsResult,
+        workerProposalsResult,
+      ];
+      const firstError = results.find((result) => result.error)?.error;
+      if (firstError) throw firstError;
+
+      const openPostIds = (openPostsResult.data ?? []).map(
+        (post) => post.job_post_id,
+      );
+      let clientProposalCount = 0;
+      if (openPostIds.length > 0) {
+        const { count, error } = await supabase
+          .from("job_proposals")
+          .select("proposal_id", { count: "exact", head: true })
+          .in("job_post_id", openPostIds)
+          .in("status", ["pending", "countered"]);
+        if (error) throw error;
+        clientProposalCount = count ?? 0;
+      }
+
+      const blockers: string[] = [];
+      if (
+        (clientMatchesResult.count ?? 0) + (workerMatchesResult.count ?? 0) >
+        0
+      ) {
+        blockers.push(
+          "Active job matches must be completed or cancelled first.",
+        );
+      }
+      if (
+        (renterRentalsResult.count ?? 0) + (ownerRentalsResult.count ?? 0) >
+        0
+      ) {
+        blockers.push(
+          "Active equipment rentals must be returned or completed first.",
+        );
+      }
+      if ((workerProposalsResult.count ?? 0) + clientProposalCount > 0) {
+        blockers.push("Jobs with active proposals must be resolved first.");
+      }
+      setDeactivationBlockers(blockers);
+    } catch (error) {
+      console.error("Failed to load account deactivation blockers:", error);
+      showFeedback(
+        "Could not check account status",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    } finally {
+      setIsLoadingAccountBlockers(false);
+    }
+  };
+
   const openOption = (option: SettingsOption) => {
     if (option === "Log Out") {
       setShowLogoutConfirmation(true);
@@ -440,6 +668,8 @@ export default function SettingsScreen() {
       void loadPersonalInformation();
     } else if (option === "Archives") {
       void loadArchivedAssignments();
+    } else if (option === "Account Management") {
+      void loadAccountDeactivationBlockers();
     }
   };
 
@@ -453,7 +683,9 @@ export default function SettingsScreen() {
         const result = await supabase.rpc("hide_archived_job_assignment", {
           p_assignment_id: archiveItemToRemove.assignment_id,
           p_archived_from:
-            archiveItemToRemove.archived_from === "My Jobs" ? "worker" : "client",
+            archiveItemToRemove.archived_from === "My Jobs"
+              ? "worker"
+              : "client",
         });
         error = result.error;
       } else if (archiveItemToRemove.kind === "job_post") {
@@ -491,7 +723,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const renderOptionContent = () => {
+  const renderOptionContent = (): ReactNode => {
     if (activeOption === "Archives") {
       if (isLoadingArchives) {
         return <ActivityIndicator color={SLATE} style={styles.loading} />;
@@ -677,7 +909,8 @@ export default function SettingsScreen() {
           <View style={styles.infoCard}>
             <Text style={styles.infoTitle}>No archived items</Text>
             <Text style={styles.infoDescription}>
-              Archived job posts, matches, and declined proposals will appear here.
+              Archived job posts, matches, and declined proposals will appear
+              here.
             </Text>
           </View>
         );
@@ -689,7 +922,10 @@ export default function SettingsScreen() {
             Select an archived item to view its saved information.
           </Text>
           {archivedAssignments.map((assignment) => (
-            <View key={getArchivedItemKey(assignment)} style={styles.archiveItem}>
+            <View
+              key={getArchivedItemKey(assignment)}
+              style={styles.archiveItem}
+            >
               <TouchableOpacity
                 style={styles.archiveItemContent}
                 activeOpacity={0.8}
@@ -857,6 +1093,76 @@ export default function SettingsScreen() {
       );
     }
 
+    if (activeOption === "Account Management") {
+      return (
+        <View style={styles.accountManagement}>
+          <View style={styles.infoCard}>
+            <Text style={styles.infoTitle}>Account Management</Text>
+            <Text style={styles.infoDescription}>
+              Deactivate your account to pause it, or schedule it for permanent
+              deletion after 30 days. Log in within 30 days to cancel. Both
+              actions are unavailable while you have active jobs, rentals, or
+              proposals.
+            </Text>
+          </View>
+          {isLoadingAccountBlockers ? (
+            <ActivityIndicator color={SLATE} style={styles.accountLoading} />
+          ) : deactivationBlockers.length > 0 ? (
+            <View style={styles.accountBlockers}>
+              <Text style={styles.accountBlockerTitle}>
+                Deactivation and deletion are unavailable:
+              </Text>
+              {deactivationBlockers.map((blocker) => (
+                <Text key={blocker} style={styles.accountBlockerText}>
+                  - {blocker}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          <TouchableOpacity
+            style={[
+              styles.secondaryButton,
+              (isLoadingAccountBlockers || deactivationBlockers.length > 0) &&
+                styles.disabledButton,
+            ]}
+            onPress={() => setShowAccountVerification(true)}
+            disabled={
+              isProcessingAccountAction ||
+              isLoadingAccountBlockers ||
+              deactivationBlockers.length > 0
+            }
+            activeOpacity={0.85}
+          >
+            <Text style={styles.secondaryButtonText}>Account Deactivation</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.accountDeletionButton,
+              (isLoadingAccountBlockers || deactivationBlockers.length > 0) &&
+                styles.accountDeletionButtonDisabled,
+            ]}
+            onPress={() => setShowAccountDeletionConfirmation(true)}
+            disabled={
+              isProcessingAccountAction ||
+              isLoadingAccountBlockers ||
+              deactivationBlockers.length > 0
+            }
+            activeOpacity={0.85}
+          >
+            <Text
+              style={[
+                styles.accountDeletionButtonText,
+                (isLoadingAccountBlockers || deactivationBlockers.length > 0) &&
+                  styles.accountDeletionButtonTextDisabled,
+              ]}
+            >
+              Account Deletion
+            </Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
     if (activeOption === "Terms & Policies") {
       return (
         <View style={styles.infoCard}>
@@ -955,7 +1261,8 @@ export default function SettingsScreen() {
               Delete from Archives?
             </Text>
             <Text style={[styles.modalMessage, styles.archiveRemoveMessage]}>
-              This is irreversible. The original record remains saved for reference.
+              This is irreversible. The original record remains saved for
+              reference.
             </Text>
             <View style={styles.archiveRemoveActions}>
               <TouchableOpacity
@@ -970,7 +1277,9 @@ export default function SettingsScreen() {
                 {isRemovingArchive ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.archiveRemoveConfirmText}>Delete Permanently</Text>
+                  <Text style={styles.archiveRemoveConfirmText}>
+                    Delete Permanently
+                  </Text>
                 )}
               </TouchableOpacity>
               <TouchableOpacity
@@ -978,7 +1287,9 @@ export default function SettingsScreen() {
                 onPress={() => setArchiveItemToRemove(null)}
                 disabled={isRemovingArchive}
               >
-                <Text style={styles.archiveRemoveCancelText}>Keep in Archives</Text>
+                <Text style={styles.archiveRemoveCancelText}>
+                  Keep in Archives
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1019,6 +1330,144 @@ export default function SettingsScreen() {
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.modalConfirmText}>Log Out</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={showAccountVerification}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isProcessingAccountAction) {
+            setShowAccountVerification(false);
+            setAccountPassword("");
+            setAccountPasswordError("");
+          }
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Verify deactivation</Text>
+            <Text style={styles.modalMessage}>
+              Enter your account password to deactivate your account. You will
+              be signed out after deactivation.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={accountPassword}
+              onChangeText={(value) => {
+                setAccountPassword(value);
+                setAccountPasswordError("");
+              }}
+              placeholder="Password"
+              placeholderTextColor="#9A9EAA"
+              secureTextEntry
+              autoCapitalize="none"
+              editable={!isProcessingAccountAction}
+            />
+            {accountPasswordError ? (
+              <Text style={styles.accountPasswordError}>
+                {accountPasswordError}
+              </Text>
+            ) : null}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => {
+                  setShowAccountVerification(false);
+                  setAccountPassword("");
+                  setAccountPasswordError("");
+                }}
+                disabled={isProcessingAccountAction}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalConfirmButton,
+                  (!accountPassword || isProcessingAccountAction) &&
+                    styles.disabledButton,
+                ]}
+                onPress={() => void deactivateAccount()}
+                disabled={isProcessingAccountAction || !accountPassword}
+              >
+                {isProcessingAccountAction ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Deactivate</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={showAccountDeletionConfirmation}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isProcessingAccountAction) {
+            setShowAccountDeletionConfirmation(false);
+            setAccountPassword("");
+            setAccountPasswordError("");
+          }
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Schedule account deletion?</Text>
+            <Text style={styles.modalMessage}>
+              Your account will be permanently deleted after 30 days. Sign in
+              before the deadline if you change your mind.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={accountPassword}
+              onChangeText={(value) => {
+                setAccountPassword(value);
+                setAccountPasswordError("");
+              }}
+              placeholder="Password"
+              placeholderTextColor="#9A9EAA"
+              secureTextEntry
+              autoCapitalize="none"
+              editable={!isProcessingAccountAction}
+            />
+            {accountPasswordError ? (
+              <Text style={styles.accountPasswordError}>
+                {accountPasswordError}
+              </Text>
+            ) : null}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => {
+                  setShowAccountDeletionConfirmation(false);
+                  setAccountPassword("");
+                  setAccountPasswordError("");
+                }}
+                disabled={isProcessingAccountAction}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalConfirmButton,
+                  (!accountPassword || isProcessingAccountAction) &&
+                    styles.disabledButton,
+                ]}
+                onPress={() => void requestAccountDeletion()}
+                disabled={isProcessingAccountAction || !accountPassword}
+              >
+                {isProcessingAccountAction ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Schedule</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1246,6 +1695,48 @@ function createStyles(scale: number) {
       fontSize: Math.round(13 * scale),
       fontWeight: "700",
     },
+    accountManagement: {
+      gap: Math.round(14 * scale),
+    },
+    accountLoading: {
+      marginVertical: Math.round(6 * scale),
+    },
+    accountBlockers: {
+      gap: Math.round(5 * scale),
+      padding: Math.round(12 * scale),
+      borderRadius: Math.round(8 * scale),
+      backgroundColor: "#FFF4F2",
+    },
+    accountBlockerTitle: {
+      color: "#B42318",
+      fontSize: Math.round(13 * scale),
+      fontWeight: "700",
+    },
+    accountBlockerText: {
+      color: "#B42318",
+      fontSize: Math.round(12 * scale),
+      lineHeight: Math.round(18 * scale),
+    },
+    accountDeletionButton: {
+      minHeight: Math.round(44 * scale),
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: "#B42318",
+      borderRadius: Math.round(8 * scale),
+    },
+    accountDeletionButtonText: {
+      color: "#B42318",
+      fontSize: Math.round(13 * scale),
+      fontWeight: "700",
+    },
+    accountDeletionButtonTextDisabled: {
+      color: TEXT_MUTED,
+    },
+    accountDeletionButtonDisabled: {
+      borderColor: "#D8DBE3",
+      backgroundColor: "#F5F6F8",
+    },
     disabledButton: {
       opacity: 0.65,
     },
@@ -1388,6 +1879,11 @@ function createStyles(scale: number) {
       color: TEXT_MUTED,
       fontSize: Math.round(13 * scale),
       lineHeight: Math.round(19 * scale),
+    },
+    accountPasswordError: {
+      marginTop: Math.round(6 * scale),
+      color: "#B42318",
+      fontSize: Math.round(12 * scale),
     },
     modalActions: {
       flexDirection: "row",

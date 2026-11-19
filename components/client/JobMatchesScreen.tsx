@@ -82,11 +82,9 @@ export default function JobMatchesScreen() {
     string | null
   >(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRemovingCompletedMatch, setIsRemovingCompletedMatch] =
+  const [isRemovingMatch, setIsRemovingMatch] =
     useState(false);
-  const [completedMatchToArchive, setCompletedMatchToArchive] = useState<
-    string | null
-  >(null);
+  const [matchToArchive, setMatchToArchive] = useState<string | null>(null);
   const [isConfirming, setIsConfirming] = useState<string | null>(null);
   const [checkInConfirmationId, setCheckInConfirmationId] = useState<
     string | null
@@ -376,12 +374,12 @@ export default function JobMatchesScreen() {
     }
   };
 
-  const removeCompletedJobMatch = (assignmentId: string) => {
-    setCompletedMatchToArchive(assignmentId);
+  const archiveJobMatch = (assignmentId: string) => {
+    setMatchToArchive(assignmentId);
   };
 
-  const completeCompletedJobMatchRemoval = async (assignmentId: string) => {
-    setIsRemovingCompletedMatch(true);
+  const completeJobMatchRemoval = async (assignmentId: string) => {
+    setIsRemovingMatch(true);
     try {
       const { error } = await getSupabaseClient().rpc(
         "hide_completed_job_match",
@@ -393,16 +391,16 @@ export default function JobMatchesScreen() {
       setMatches((current) =>
         current.filter((match) => match.assignment_id !== assignmentId),
       );
-      setCompletedMatchToArchive(null);
+      setMatchToArchive(null);
       setSelectedMatch(null);
     } catch (error) {
-      console.error("Failed to remove completed job match:", error);
+      console.error("Failed to remove job match:", error);
       setFeedbackModal({
-        title: "Could not archive finished job",
+        title: "Could not remove job match",
         message: error instanceof Error ? error.message : "Please try again.",
       });
     } finally {
-      setIsRemovingCompletedMatch(false);
+      setIsRemovingMatch(false);
     }
   };
 
@@ -676,25 +674,29 @@ export default function JobMatchesScreen() {
             <ArrowLeft size={18} color="#1A1A1A" />
           </TouchableOpacity>
           <Text style={styles.detailTitle}>Job Match</Text>
-          {selectedMatch.status === "completed" && (
+          {(selectedMatch.status === "completed" ||
+            selectedMatch.status === "cancelled") && (
             <TouchableOpacity
               style={styles.removeCompletedButton}
-              onPress={() =>
-                removeCompletedJobMatch(selectedMatch.assignment_id)
-              }
-              disabled={isRemovingCompletedMatch}
+              onPress={() => archiveJobMatch(selectedMatch.assignment_id)}
+              disabled={isRemovingMatch}
               accessibilityRole="button"
-              accessibilityLabel="Remove finished job from list"
+              accessibilityLabel={
+                selectedMatch.status === "cancelled"
+                  ? "Remove cancelled job from list"
+                  : "Remove finished job from list"
+              }
             >
-              {isRemovingCompletedMatch ? (
+              {isRemovingMatch ? (
                 <ActivityIndicator size="small" color="#B06D6D" />
               ) : (
                 <Trash2 size={15} color="#B06D6D" />
               )}
             </TouchableOpacity>
           )}
-          {selectedMatch.check_in_at &&
-            selectedMatch.client_check_in_confirmed_at && (
+          {(selectedMatch.status === "cancelled" ||
+            (selectedMatch.check_in_at &&
+              selectedMatch.client_check_in_confirmed_at)) && (
               <ReportIssueButton
                 targetType="job_match"
                 targetId={selectedMatch.assignment_id}
@@ -1196,16 +1198,20 @@ export default function JobMatchesScreen() {
           </View>
         </Modal>
         <Modal
-          visible={completedMatchToArchive !== null}
+          visible={matchToArchive !== null}
           transparent
           animationType="fade"
           onRequestClose={() => {
-            if (!isRemovingCompletedMatch) setCompletedMatchToArchive(null);
+            if (!isRemovingMatch) setMatchToArchive(null);
           }}
         >
           <View style={styles.modalOverlay}>
             <View style={styles.checkInConfirmationModal}>
-              <Text style={styles.modalTitle}>Archive this job?</Text>
+              <Text style={styles.modalTitle}>
+                {selectedMatch?.status === "cancelled"
+                  ? "Remove cancelled job?"
+                  : "Archive this job?"}
+              </Text>
               <Text style={styles.modalMessage}>
                 This hides the job from your Job Matches list. The job and its
                 payment history will remain saved.
@@ -1214,8 +1220,8 @@ export default function JobMatchesScreen() {
                 <TouchableOpacity
                   style={styles.modalSecondaryButton}
                   activeOpacity={0.8}
-                  disabled={isRemovingCompletedMatch}
-                  onPress={() => setCompletedMatchToArchive(null)}
+                  disabled={isRemovingMatch}
+                  onPress={() => setMatchToArchive(null)}
                 >
                   <Text style={styles.modalSecondaryText}>Keep Job</Text>
                 </TouchableOpacity>
@@ -1223,21 +1229,19 @@ export default function JobMatchesScreen() {
                   style={styles.archiveModalButton}
                   activeOpacity={0.8}
                   disabled={
-                    isRemovingCompletedMatch || completedMatchToArchive === null
+                    isRemovingMatch || matchToArchive === null
                   }
                   onPress={() => {
-                    if (completedMatchToArchive) {
-                      void completeCompletedJobMatchRemoval(
-                        completedMatchToArchive,
-                      );
+                    if (matchToArchive) {
+                      void completeJobMatchRemoval(matchToArchive);
                     }
                   }}
                 >
-                  {isRemovingCompletedMatch && (
+                  {isRemovingMatch && (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   )}
                   <Text style={styles.modalPrimaryText}>
-                    {isRemovingCompletedMatch ? "Archiving..." : "Archive"}
+                    {isRemovingMatch ? "Removing..." : "Archive"}
                   </Text>
                 </TouchableOpacity>
               </View>
