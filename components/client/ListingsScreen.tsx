@@ -87,15 +87,38 @@ export default function ListingsScreen() {
   const loadListings = useCallback(async () => {
     try {
       const supabase = getSupabaseClient();
-      const { data, error } = await supabase
-        .from("equipment_listings")
-        .select("listing_id, equipment_name, equipment_images_url, day_pricing, stock, owner_id, equipment_listing_skills(skill:skills(skill_name))")
+      const { data: activeListingStats, error: statsError } = await supabase
+        .from("equipment_listing_review_stats")
+        .select("listing_id, created_at")
         .eq("status", "available")
         .gt("stock", 1)
         .order("created_at", { ascending: false });
 
+      if (statsError) throw statsError;
+      const listingIds = (activeListingStats ?? []).map(
+        (listing) => listing.listing_id,
+      );
+      if (listingIds.length === 0) {
+        setListings([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("equipment_listings")
+        .select("listing_id, equipment_name, equipment_images_url, day_pricing, stock, owner_id, equipment_listing_skills(skill:skills(skill_name))")
+        .in("listing_id", listingIds);
+
       if (error) throw error;
-      const loadedListings = ((data ?? []) as unknown as EquipmentListingRow[]).map((listing) => ({
+      const listingsById = new Map(
+        ((data ?? []) as unknown as EquipmentListingRow[]).map((listing) => [
+          listing.listing_id,
+          listing,
+        ]),
+      );
+      const loadedListings = listingIds.flatMap((id) => {
+        const listing = listingsById.get(id);
+        return listing ? [listing] : [];
+      }).map((listing) => ({
         listing_id: listing.listing_id,
         equipment_name: listing.equipment_name,
         equipment_images_url: listing.equipment_images_url,
@@ -106,13 +129,20 @@ export default function ListingsScreen() {
           .map((entry) => entry.skill?.skill_name)
           .filter((name): name is string => Boolean(name)),
       }));
-      const listingIds = loadedListings.map((listing) => listing.listing_id);
+      const loadedListingIds = loadedListings.map(
+        (listing) => listing.listing_id,
+      );
       const statsBatches = await Promise.all(
-        Array.from({ length: Math.ceil(listingIds.length / 100) }, (_, index) =>
-          supabase
-            .from("equipment_listing_review_stats")
-            .select("listing_id, review_count, average_rating")
-            .in("listing_id", listingIds.slice(index * 100, (index + 1) * 100))
+        Array.from(
+          { length: Math.ceil(loadedListingIds.length / 100) },
+          (_, index) =>
+            supabase
+              .from("equipment_listing_review_stats")
+              .select("listing_id, review_count, average_rating")
+              .in(
+                "listing_id",
+                loadedListingIds.slice(index * 100, (index + 1) * 100),
+              ),
         )
       );
       const failedBatch = statsBatches.find((batch) => batch.error);

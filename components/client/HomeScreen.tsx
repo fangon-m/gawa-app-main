@@ -197,17 +197,39 @@ export default function ClientHomeScreen() {
     try {
       const supabase = getSupabaseClient();
 
-      const { data, error } = await supabase
-        .from("equipment_listings")
-        .select("listing_id, equipment_name, equipment_images_url, day_pricing, stock")
+      const { data: activeListingStats, error: statsError } = await supabase
+        .from("equipment_listing_review_stats")
+        .select("listing_id, created_at")
         .eq("status", "available")
         .gt("stock", 1)
         .order("created_at", { ascending: false })
         .limit(10);
 
+      if (statsError) throw statsError;
+      const listingIds = (activeListingStats ?? []).map(
+        (listing) => listing.listing_id,
+      );
+      if (listingIds.length === 0) {
+        setListings([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("equipment_listings")
+        .select("listing_id, equipment_name, equipment_images_url, day_pricing, stock")
+        .in("listing_id", listingIds);
+
       if (error) throw error;
 
-      setListings(data ?? []);
+      const listingsById = new Map(
+        (data ?? []).map((listing) => [listing.listing_id, listing]),
+      );
+      setListings(
+        listingIds.flatMap((id) => {
+          const listing = listingsById.get(id);
+          return listing ? [listing] : [];
+        }),
+      );
     } catch (error) {
       console.error("Failed to load equipment listings:", error);
       setListings([]);

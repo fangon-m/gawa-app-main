@@ -149,11 +149,26 @@ export default function EquipmentListingDetailScreen({ listingId }: { listingId:
         .maybeSingle()) as { data: EquipmentListing | null; error: Error | null };
 
       if (error) throw error;
-      setListing(data);
+      setListing(null);
       setOwner(null);
       setOwnerRating(null);
 
       if (data) {
+        const { data: ownerStatus, error: ownerStatusError } = await supabase
+          .from("users_table")
+          .select("account_status, is_archived")
+          .eq("id", data.owner_id)
+          .maybeSingle();
+        if (ownerStatusError) throw ownerStatusError;
+        if (
+          !ownerStatus ||
+          ownerStatus.account_status !== "active" ||
+          ownerStatus.is_archived === true
+        ) {
+          return;
+        }
+
+        setListing(data);
         const { data: { user }, error: userError } = await supabase.auth.getUser();
         if (userError) throw userError;
         const ownsListing = user?.id === data.owner_id;

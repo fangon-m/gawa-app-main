@@ -65,7 +65,12 @@ export default function RootLayout() {
             filter: `id=eq.${userId}`,
           },
           (payload) => {
-            if (String(payload.new.suspension_status ?? "").trim().toLowerCase() === "active") {
+            if (
+              String(payload.new.suspension_status ?? "")
+                .trim()
+                .toLowerCase() === "active" ||
+              payload.new.account_status === "archived"
+            ) {
               void enforceUserSuspension(userId).catch((error) => {
                 console.error("Failed to enforce account suspension:", error);
               });

@@ -94,6 +94,8 @@ type UserProfile = {
   profile_image_url: string | null;
   is_verified: boolean;
   role: string | null;
+  account_status: string;
+  is_archived: boolean | null;
   created_at: string;
   updated_at: string;
 };
@@ -211,12 +213,24 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
       const { data, error } = (await supabase
         .from("users_table")
         .select(
-          "id, email, phone, role, created_at, updated_at, first_name, middle_name, last_name, birth_date, region, province, municipality, barangay, complete_address, profile_image_url, is_verified"
+          "id, email, phone, role, created_at, updated_at, first_name, middle_name, last_name, birth_date, region, province, municipality, barangay, complete_address, profile_image_url, is_verified, account_status, is_archived"
         )
         .eq("id", userId)
         .maybeSingle()) as { data: UserProfile | null; error: Error | null };
 
       if (error) throw error;
+
+      if (
+        targetUserId &&
+        isWorkerRole(data?.role) &&
+        data &&
+        (data.account_status !== "active" || data.is_archived === true)
+      ) {
+        setProfile(null);
+        setTrades([]);
+        setLeaderboardRating(null);
+        return;
+      }
 
       setProfile(data ?? null);
       setGawaPointsBalance(0);
@@ -941,7 +955,11 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
           </View>
         </View>
       ) : (
-        <Text style={styles.emptyText}>Unable to load your profile.</Text>
+        <Text style={styles.emptyText}>
+          {isViewingOtherProfile
+            ? "This profile is not available."
+            : "Unable to load your profile."}
+        </Text>
       )}
 
       {!isViewingOtherProfile &&

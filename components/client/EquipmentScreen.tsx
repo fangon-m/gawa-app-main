@@ -205,19 +205,42 @@ export default function EquipmentScreen() {
     setIsLoadingNewListings(true);
     try {
       const supabase = getSupabaseClient();
-      const { data, error } = await supabase
-        .from("equipment_listings")
-        .select(
-          "listing_id, equipment_name, equipment_images_url, day_pricing, stock, owner_id, equipment_listing_skills(skill:skills(skill_name))"
-        )
+      const { data: activeListingStats, error: statsError } = await supabase
+        .from("equipment_listing_review_stats")
+        .select("listing_id, created_at")
         .eq("status", "available")
         .gt("stock", 1)
         .order("created_at", { ascending: false })
         .limit(10);
 
+      if (statsError) throw statsError;
+      const listingIds = (activeListingStats ?? []).map(
+        (listing) => listing.listing_id,
+      );
+      if (listingIds.length === 0) {
+        setNewListings([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("equipment_listings")
+        .select(
+          "listing_id, equipment_name, equipment_images_url, day_pricing, stock, owner_id, equipment_listing_skills(skill:skills(skill_name))"
+        )
+        .in("listing_id", listingIds);
+
       if (error) throw error;
 
-      const rows = (data ?? []) as unknown as EquipmentListingRow[];
+      const rowsById = new Map(
+        ((data ?? []) as unknown as EquipmentListingRow[]).map((row) => [
+          row.listing_id,
+          row,
+        ]),
+      );
+      const rows = listingIds.flatMap((id) => {
+        const row = rowsById.get(id);
+        return row ? [row] : [];
+      });
       setNewListings(
         rows.map((row) => ({
           listing_id: row.listing_id,

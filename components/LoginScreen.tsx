@@ -178,6 +178,7 @@ export default function LoginScreen({
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [isArchivedModalVisible, setIsArchivedModalVisible] = useState(false);
+  const [isAccountArchived, setIsAccountArchived] = useState(false);
   const [isRecoveryModalVisible, setIsRecoveryModalVisible] = useState(false);
   const [recoveryStage, setRecoveryStage] = useState<
     "contact" | "code" | "password" | "success" | "email-sent"
@@ -227,13 +228,20 @@ export default function LoginScreen({
     const contactValue = method === "email" ? trimmedEmail : normalizedPhone;
     const { data, error } = await supabase
       .from("users_table")
-      .select("is_archived")
+      .select("is_archived, account_status")
       .eq(contactColumn, contactValue)
       .limit(1);
 
     if (error) throw error;
-    if (data?.[0]?.is_archived !== true) return false;
+    const account = data?.[0];
+    if (account?.account_status === "archived") {
+      setIsAccountArchived(true);
+      setIsArchivedModalVisible(true);
+      return true;
+    }
+    if (account?.is_archived !== true) return false;
 
+    setIsAccountArchived(false);
     setErrorMessage("");
     setIsArchivedModalVisible(true);
     return true;
@@ -987,10 +995,13 @@ export default function LoginScreen({
       >
         <View style={styles.accountBlockedOverlay}>
           <View style={styles.accountBlockedCard}>
-            <Text style={styles.accountBlockedTitle}>Account banned</Text>
+            <Text style={styles.accountBlockedTitle}>
+              {isAccountArchived ? "Account archived" : "Account banned"}
+            </Text>
             <Text style={styles.accountBlockedMessage}>
-              This account has been banned due to a violation of GAWA&apos;s terms and policies.
-              If you believe this was a mistake, please contact support.
+              {isAccountArchived
+                ? "This account has been archived and can no longer be accessed. Its records remain in GAWA's database."
+                : "This account has been banned due to a violation of GAWA's terms and policies. If you believe this was a mistake, please contact support."}
             </Text>
             <TouchableOpacity
               style={styles.accountBlockedButton}

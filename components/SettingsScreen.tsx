@@ -526,8 +526,8 @@ export default function SettingsScreen() {
         ? "30 days from now"
         : scheduledDate.toLocaleDateString();
       await requestAccountPrompt({
-        title: "Deletion scheduled",
-        message: `Your account will be permanently deleted on ${dateText}. Sign in before then to review your account status.`,
+        title: "Account archival scheduled",
+        message: `Your account will be archived on ${dateText}. You will no longer be able to access it, but its records will remain in the database. Sign in before then to cancel the scheduled archival.`,
         confirmLabel: "OK",
       });
       await logOut();
@@ -536,11 +536,11 @@ export default function SettingsScreen() {
         setAccountPasswordError(error.message);
         return;
       }
-      console.error("Failed to schedule account deletion:", error);
+      console.error("Failed to schedule account archival:", error);
       setShowAccountDeletionConfirmation(false);
       setAccountPassword("");
       showFeedback(
-        "Could not schedule account deletion",
+        "Could not schedule account archival",
         error instanceof Error ? error.message : "Please try again.",
       );
     } finally {
@@ -1099,10 +1099,11 @@ export default function SettingsScreen() {
           <View style={styles.infoCard}>
             <Text style={styles.infoTitle}>Account Management</Text>
             <Text style={styles.infoDescription}>
-              Deactivate your account to pause it, or schedule it for permanent
-              deletion after 30 days. Log in within 30 days to cancel. Both
-              actions are unavailable while you have active jobs, rentals, or
-              proposals.
+              Deactivate your account to pause it, or schedule account
+              archival after 30 days. Log in within 30 days to cancel. Once
+              archived, you can no longer access your account, but its records
+              remain in the database. Both actions are unavailable while you
+              have active jobs, rentals, or proposals.
             </Text>
           </View>
           {isLoadingAccountBlockers ? (
@@ -1110,7 +1111,7 @@ export default function SettingsScreen() {
           ) : deactivationBlockers.length > 0 ? (
             <View style={styles.accountBlockers}>
               <Text style={styles.accountBlockerTitle}>
-                Deactivation and deletion are unavailable:
+                Deactivation and archival are unavailable:
               </Text>
               {deactivationBlockers.map((blocker) => (
                 <Text key={blocker} style={styles.accountBlockerText}>
@@ -1156,7 +1157,7 @@ export default function SettingsScreen() {
                   styles.accountDeletionButtonTextDisabled,
               ]}
             >
-              Account Deletion
+              Account Archival
             </Text>
           </TouchableOpacity>
         </View>
@@ -1420,10 +1421,11 @@ export default function SettingsScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Schedule account deletion?</Text>
+            <Text style={styles.modalTitle}>Schedule account archival?</Text>
             <Text style={styles.modalMessage}>
-              Your account will be permanently deleted after 30 days. Sign in
-              before the deadline if you change your mind.
+              Your account will be archived after 30 days. You will no longer
+              be able to access it, but your records will remain in the
+              database. Sign in before the deadline to cancel archival.
             </Text>
             <TextInput
               style={styles.input}

@@ -55,6 +55,12 @@ export function enforceUserSuspension(userId: string): Promise<boolean> {
       }
 
       const suspension = data as UserSuspension;
+      if (suspension.account_status === "archived") {
+        return signOutAndBlock(
+          "Account archived",
+          "This account has been archived and can no longer be accessed. Its records remain in GAWA's database.",
+        );
+      }
       if (suspension.is_archived === true) {
         return signOutAndBlock(
           "Account banned",
@@ -105,8 +111,8 @@ export function enforceUserSuspension(userId: string): Promise<boolean> {
           ),
         );
         const shouldLogIn = await requestAccountPrompt({
-          title: "Deletion scheduled",
-          message: `This account is scheduled for deletion and will be deleted after ${remainingDays} days. Log in to remove the scheduled deletion.`,
+          title: "Account archival scheduled",
+          message: `This account is scheduled to be archived in ${remainingDays} days. Log in to cancel the scheduled archival.`,
           confirmLabel: "Log in",
           cancelLabel: "Not now",
         });

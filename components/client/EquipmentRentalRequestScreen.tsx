@@ -96,7 +96,8 @@ export default function EquipmentRentalRequestScreen() {
       setIsLoading(true);
       setError(null);
       try {
-        const { data, error: listingError } = await getSupabaseClient()
+        const supabase = getSupabaseClient();
+        const { data, error: listingError } = await supabase
           .from("equipment_listings")
           .select("listing_id, owner_id, equipment_name, day_pricing, week_pricing, status, stock")
           .eq("listing_id", listingId)
@@ -104,6 +105,19 @@ export default function EquipmentRentalRequestScreen() {
         if (listingError) throw listingError;
         if (!data) throw new Error("This equipment listing could not be found.");
         if (data.stock <= 1) throw new Error("This equipment is currently unavailable for rental.");
+        const { data: ownerStatus, error: ownerStatusError } = await supabase
+          .from("users_table")
+          .select("account_status, is_archived")
+          .eq("id", data.owner_id)
+          .maybeSingle();
+        if (ownerStatusError) throw ownerStatusError;
+        if (
+          !ownerStatus ||
+          ownerStatus.account_status !== "active" ||
+          ownerStatus.is_archived === true
+        ) {
+          throw new Error("This equipment listing is no longer available.");
+        }
         if (isMounted) setListing(data as Listing);
       } catch (loadError) {
         console.error("Failed to load equipment rental listing:", loadError);
