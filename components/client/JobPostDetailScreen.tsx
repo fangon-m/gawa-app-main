@@ -47,6 +47,29 @@ const BORDER = "#E3E5EA";
 const JOB_IMAGES_BUCKET = "job-supporting-images";
 const MAX_PROPOSAL_IMAGES = 3;
 
+type ProposalLegalDocument = "terms" | "platformRules";
+
+const proposalLegalDocumentDetails = {
+  terms: {
+    title: "GAWA Terms of Service",
+    content:
+      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.\n\n" +
+      "Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos.\n\n" +
+      "Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.\n\n" +
+      "Proin ut ligula vel nunc egestas porttitor. Morbi lectus risus, iaculis vel, suscipit quis, luctus non, massa. Fusce ac turpis quis ligula lacinia aliquet. Mauris ipsum. Nulla metus metus, ullamcorper vel, tincidunt sed, euismod in, nibh.\n\n" +
+      "Quisque volutpat condimentum velit. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Nam nec ante. Sed lacinia, urna non tincidunt mattis, tortor neque adipiscing diam, a cursus ipsum ante quis turpis.",
+  },
+  platformRules: {
+    title: "GAWA Platform Rules",
+    content:
+      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.\n\n" +
+      "Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos.\n\n" +
+      "Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.\n\n" +
+      "Proin ut ligula vel nunc egestas porttitor. Morbi lectus risus, iaculis vel, suscipit quis, luctus non, massa. Fusce ac turpis quis ligula lacinia aliquet. Mauris ipsum. Nulla metus metus, ullamcorper vel, tincidunt sed, euismod in, nibh.\n\n" +
+      "Quisque volutpat condimentum velit. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Nam nec ante. Sed lacinia, urna non tincidunt mattis, tortor neque adipiscing diam, a cursus ipsum ante quis turpis.",
+  },
+} as const;
+
 type JobPost = {
   job_post_id: string;
   client_id: string;
@@ -345,6 +368,12 @@ export default function JobPostDetailScreen() {
     useState<string[]>([]);
   const [proposalError, setProposalError] = useState<string | null>(null);
   const [isSubmittingProposal, setIsSubmittingProposal] = useState(false);
+  const [hasConfirmedProposalAccuracy, setHasConfirmedProposalAccuracy] =
+    useState(false);
+  const [hasAgreedToProposalTerms, setHasAgreedToProposalTerms] =
+    useState(false);
+  const [proposalLegalDocument, setProposalLegalDocument] =
+    useState<ProposalLegalDocument | null>(null);
   const [counterProposal, setCounterProposal] = useState<Proposal | null>(null);
   const [counterOfferPrice, setCounterOfferPrice] = useState("");
   const [counterOfferPriceType, setCounterOfferPriceType] = useState<
@@ -660,6 +689,10 @@ export default function JobPostDetailScreen() {
 
   const sendProposal = async () => {
     if (!jobPost) return;
+    if (!hasConfirmedProposalAccuracy || !hasAgreedToProposalTerms) {
+      setProposalError("Confirm both statements before sending your proposal.");
+      return;
+    }
     const amount = Number(proposalPrice.replace(/,/g, "").trim());
     const pointsCost = proposalCostEstimate.total;
     if (
@@ -789,6 +822,8 @@ export default function JobPostDetailScreen() {
       setProposalMilestones([]);
       setProposalDescription("");
       setProposalSupportingImageUris([]);
+      setHasConfirmedProposalAccuracy(false);
+      setHasAgreedToProposalTerms(false);
       setIsPriceTypeDropdownOpen(false);
       setIsProposalSuccessModalVisible(true);
     } catch (error) {
@@ -1482,6 +1517,8 @@ export default function JobPostDetailScreen() {
                       setProposalPriceType("per_day");
                       setProposalMilestones([]);
                       setProposalSupportingImageUris([]);
+                      setHasConfirmedProposalAccuracy(false);
+                      setHasAgreedToProposalTerms(false);
                       setIsPriceTypeDropdownOpen(false);
                       setIsProposalScreenVisible(true);
                     }}
@@ -2173,6 +2210,73 @@ export default function JobPostDetailScreen() {
                   : "s"}
               </Text>
             )}
+            <View style={styles.proposalAgreementRow}>
+              <TouchableOpacity
+                onPress={() =>
+                  setHasConfirmedProposalAccuracy((checked) => !checked)
+                }
+                activeOpacity={0.7}
+                accessibilityRole="checkbox"
+                accessibilityLabel="I confirm that all information in this proposal is true and accurate."
+                accessibilityState={{ checked: hasConfirmedProposalAccuracy }}
+              >
+                <View
+                  style={[
+                    styles.hiringCheckbox,
+                    hasConfirmedProposalAccuracy &&
+                      styles.hiringCheckboxChecked,
+                  ]}
+                >
+                  {hasConfirmedProposalAccuracy && (
+                    <Check size={15} color="#FFFFFF" />
+                  )}
+                </View>
+              </TouchableOpacity>
+              <Text style={styles.hiringAgreementText}>
+                I confirm that all information in this proposal is true and
+                accurate.
+              </Text>
+            </View>
+            <View style={styles.proposalAgreementRow}>
+              <TouchableOpacity
+                onPress={() =>
+                  setHasAgreedToProposalTerms((checked) => !checked)
+                }
+                activeOpacity={0.7}
+                accessibilityRole="checkbox"
+                accessibilityLabel="I agree to GAWA's Terms of Service and Platform Rules, and I accept responsibility for my work and any helper I bring."
+                accessibilityState={{ checked: hasAgreedToProposalTerms }}
+              >
+                <View
+                  style={[
+                    styles.hiringCheckbox,
+                    hasAgreedToProposalTerms && styles.hiringCheckboxChecked,
+                  ]}
+                >
+                  {hasAgreedToProposalTerms && (
+                    <Check size={15} color="#FFFFFF" />
+                  )}
+                </View>
+              </TouchableOpacity>
+              <Text style={styles.hiringAgreementText}>
+                I agree to GAWA&apos;s{" "}
+                <Text
+                  style={styles.proposalLegalLink}
+                  onPress={() => setProposalLegalDocument("terms")}
+                >
+                  Terms of Service
+                </Text>{" "}
+                and{" "}
+                <Text
+                  style={styles.proposalLegalLink}
+                  onPress={() => setProposalLegalDocument("platformRules")}
+                >
+                  Platform Rules
+                </Text>
+                , and I accept responsibility for my work and any helper I
+                bring.
+              </Text>
+            </View>
             {proposalError && proposalError !== milestoneBudgetWarning && (
               <Text style={styles.proposalError}>{proposalError}</Text>
             )}
@@ -2187,12 +2291,25 @@ export default function JobPostDetailScreen() {
                   styles.modalButton,
                   styles.sendProposalModalButton,
                   styles.proposalFormButton,
+                  (!hasConfirmedProposalAccuracy ||
+                    !hasAgreedToProposalTerms) &&
+                    styles.proposalSubmitDisabled,
                 ]}
                 onPress={() => {
                   void sendProposal();
                 }}
-                disabled={isSubmittingProposal}
-                activeOpacity={0.8}
+                disabled={
+                  isSubmittingProposal ||
+                  !hasConfirmedProposalAccuracy ||
+                  !hasAgreedToProposalTerms
+                }
+                activeOpacity={
+                  isSubmittingProposal ||
+                  !hasConfirmedProposalAccuracy ||
+                  !hasAgreedToProposalTerms
+                    ? 1
+                    : 0.8
+                }
               >
                 {isSubmittingProposal && (
                   <ActivityIndicator size="small" color="#FFFFFF" />
@@ -2368,6 +2485,43 @@ export default function JobPostDetailScreen() {
             >
               <Text style={styles.modalDeleteText}>Got It</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={proposalLegalDocument !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setProposalLegalDocument(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.proposalLegalModal}>
+            <View style={styles.pointsWalletHeader}>
+              <Text style={styles.modalTitle}>
+                {proposalLegalDocument
+                  ? proposalLegalDocumentDetails[proposalLegalDocument].title
+                  : ""}
+              </Text>
+              <TouchableOpacity
+                style={styles.pointsWalletCloseButton}
+                onPress={() => setProposalLegalDocument(null)}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Close document"
+              >
+                <X size={18} color={TEXT_DARK} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.proposalLegalScroll}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.hiringReviewText}>
+                {proposalLegalDocument
+                  ? proposalLegalDocumentDetails[proposalLegalDocument].content
+                  : ""}
+              </Text>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -3547,6 +3701,30 @@ function createStyles(scale: number, modalScreenHeight: number) {
       fontSize: 12 * scale,
       lineHeight: 18 * scale,
     },
+    proposalAgreementRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10 * scale,
+      paddingVertical: 4 * scale,
+    },
+    proposalLegalLink: {
+      color: ORANGE,
+      textDecorationLine: "underline",
+      fontWeight: "600",
+    },
+    proposalLegalModal: {
+      width: "100%",
+      maxWidth: 400,
+      maxHeight: "88%",
+      padding: 22 * scale,
+      borderRadius: 12,
+      backgroundColor: "#FFFFFF",
+    },
+    proposalLegalScroll: {
+      maxHeight: Math.round(modalScreenHeight * 0.6),
+      marginTop: 16 * scale,
+    },
+    proposalSubmitDisabled: { opacity: 0.45 },
     hiringButtonDisabled: { opacity: 0.45 },
     hiringSuccessModal: {
       width: "100%",
