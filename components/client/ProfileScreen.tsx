@@ -309,7 +309,7 @@ export default function ProfileScreen({ userId: targetUserId }: ProfileScreenPro
     } finally {
       setIsLoadingProfile(false);
     }
-  }, [targetUserId]);
+  }, [setGawaPointsBalance, targetUserId]);
 
   useEffect(() => {
     if (verificationSummary?.status !== "rejected") return;
@@ -1809,6 +1809,44 @@ function createStyles(scale: number) {
     reasonButtonText: {
       color: SLATE,
       fontSize: Math.round(12 * scale),
+      fontWeight: "700",
+    },
+    modalOverlay: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: horizontalPad,
+      backgroundColor: "rgba(0, 0, 0, 0.5)",
+    },
+    modalCard: {
+      width: "100%",
+      maxWidth: 360,
+      padding: Math.round(22 * scale),
+      borderRadius: Math.round(14 * scale),
+      backgroundColor: "#FFFFFF",
+    },
+    modalTitle: {
+      color: TEXT_DARK,
+      fontSize: Math.round(17 * scale),
+      fontWeight: "700",
+    },
+    modalMessage: {
+      marginTop: Math.round(10 * scale),
+      color: TEXT_MUTED,
+      fontSize: Math.round(13 * scale),
+      lineHeight: Math.round(19 * scale),
+    },
+    modalPrimaryButton: {
+      minHeight: Math.round(42 * scale),
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: Math.round(18 * scale),
+      borderRadius: Math.round(8 * scale),
+      backgroundColor: ORANGE,
+    },
+    modalPrimaryButtonText: {
+      color: "#FFFFFF",
+      fontSize: Math.round(13 * scale),
       fontWeight: "700",
     },
 

@@ -19,7 +19,6 @@ import { enforceUserSuspension } from "../lib/suspension";
 import LogoMark from "./LogoMark";
 
 const NAVY = "#282C3E";
-const SLATE = "#3F4C6B";
 const SLATE_LIGHT = "#56638A";
 const ORANGE = "#E87B3E";
 
@@ -38,7 +37,6 @@ const scaleFont = (size: number) =>
 
 const ALL_ROLES_IMAGE = require("../assets/images/roles/all.png");
 
-type Method = "phone" | "email";
 type Stage = "contact" | "verification" | "password";
 type LegalDocument = "terms" | "privacy";
 
@@ -62,24 +60,6 @@ const legalDocumentDetails = {
       "Maecenas nec odio et ante tincidunt tempus. Donec vitae sapien ut libero venenatis faucibus. Nullam quis ante. Etiam sit amet orci eget eros faucibus tincidunt. Duis leo. Sed fringilla mauris sit amet nibh.",
   },
 } as const;
-
-function normalizePhoneNumber(value: string) {
-  const digits = value.replace(/\D/g, "");
-
-  if (!digits) {
-    return "";
-  }
-
-  if (digits.startsWith("63")) {
-    return `+${digits}`;
-  }
-
-  if (digits.startsWith("0")) {
-    return `+63${digits.slice(1)}`;
-  }
-
-  return `+63${digits}`;
-}
 
 function isValidEmail(value: string) {
   return /^\S+@\S+\.\S+$/.test(value);
@@ -184,21 +164,13 @@ function isAlreadyRegisteredError(error: unknown): boolean {
 export default function SignUpScreen({
   role,
   onBack,
-  onSubmit,
   onSignIn,
 }: {
   role: string;
   onBack: () => void;
-  onSubmit: (payload: {
-    method: Method;
-    contact: string;
-    password: string;
-  }) => void | Promise<void>;
   onSignIn?: () => void;
 }) {
-  const [method, setMethod] = useState<Method>("phone");
   const [stage, setStage] = useState<Stage>("contact");
-  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [confirmationCode, setConfirmationCode] = useState("");
   const [sentContact, setSentContact] = useState("");
@@ -216,14 +188,10 @@ export default function SignUpScreen({
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   const trimmedEmail = email.trim();
-  const normalizedPhone = normalizePhoneNumber(phone);
-  const currentContact = method === "email" ? trimmedEmail : normalizedPhone;
+  const currentContact = trimmedEmail.toLowerCase();
   const hasSentCode = Boolean(sentContact);
   const contactHasChanged = hasSentCode && currentContact !== sentContact;
-  const contactIsValid =
-    method === "email"
-      ? isValidEmail(trimmedEmail)
-      : phone.replace(/\D/g, "").length >= 10;
+  const contactIsValid = isValidEmail(trimmedEmail);
 
   const isValid = isProcessing
     ? false
@@ -247,9 +215,6 @@ export default function SignUpScreen({
           : "Continue"
         : "Send Confirmation Code";
 
-  const contactLabel =
-    method === "email" ? "Email Address" : "Enter your number";
-
   // Stage 1: request a code. This ONLY writes to public.otp_codes via the
   // send-otp Edge Function — no Supabase Auth call, so no auth.users row yet.
   const sendConfirmationCode = async () => {
@@ -259,29 +224,27 @@ export default function SignUpScreen({
 
     setIsProcessing(true);
     setErrorMessage("");
-    const contact =
-      method === "email" ? trimmedEmail.toLowerCase() : normalizedPhone;
+    const contact = currentContact;
 
     try {
       const supabase = getSupabaseClient();
-      const contactColumn = method === "email" ? "email" : "phone";
       const { data: existingAccount, error: lookupError } = await supabase
         .from("users_table")
         .select("id")
-        .eq(contactColumn, contact)
+        .eq("email", contact)
         .limit(1)
         .maybeSingle();
 
       if (lookupError) throw lookupError;
       if (existingAccount) {
         setErrorMessage(
-          `This ${method === "email" ? "email address" : "phone number"} is already registered. Sign in to your account instead.`,
+          "This email address is already registered. Sign in to your account instead.",
         );
         return;
       }
 
       const { data, error } = await supabase.functions.invoke("send-otp", {
-        body: { contact, method },
+        body: { contact, method: "email" },
       });
 
       if (error) {
@@ -291,7 +254,7 @@ export default function SignUpScreen({
       }
       if (isAlreadyRegisteredResponse(data)) {
         setErrorMessage(
-          `This ${method === "email" ? "email address" : "phone number"} is already registered. Sign in to your account instead.`,
+          "This email address is already registered. Sign in to your account instead.",
         );
         return;
       }
@@ -303,7 +266,7 @@ export default function SignUpScreen({
     } catch (error) {
       if (isAlreadyRegisteredError(error)) {
         setErrorMessage(
-          `This ${method === "email" ? "email address" : "phone number"} is already registered. Sign in to your account instead.`,
+          "This email address is already registered. Sign in to your account instead.",
         );
       } else {
         console.error("OTP send request failed:", error);
@@ -374,7 +337,7 @@ export default function SignUpScreen({
         {
           body: {
             contact,
-            method,
+            method: "email",
             password: trimmedPassword,
             verificationToken,
           },
@@ -389,16 +352,10 @@ export default function SignUpScreen({
       assertNoFunctionError(data);
 
       // auth.users now exists — establish a client session.
-      const signInResult =
-        method === "email"
-          ? await supabase.auth.signInWithPassword({
-              email: contact,
-              password: trimmedPassword,
-            })
-          : await supabase.auth.signInWithPassword({
-              phone: contact,
-              password: trimmedPassword,
-            });
+      const signInResult = await supabase.auth.signInWithPassword({
+        email: contact,
+        password: trimmedPassword,
+      });
 
       if (signInResult.error) {
         throw signInResult.error;
@@ -435,12 +392,6 @@ export default function SignUpScreen({
       }
 
       if (await enforceUserSuspension(user.id)) return;
-
-      await onSubmit({
-        method,
-        contact,
-        password: trimmedPassword,
-      });
 
       const normalizedRole = role.trim().toLowerCase().replace(/\s+/g, "_");
       if (normalizedRole === "talent" || normalizedRole === "contractor") {
@@ -524,47 +475,6 @@ export default function SignUpScreen({
           <Text style={styles.errorText}>{errorMessage}</Text>
         ) : null}
 
-        {/* Phone / Email toggle */}
-        {stage === "contact" && (
-          <View style={styles.methodToggle}>
-            <TouchableOpacity
-              style={[
-                styles.methodTab,
-                method === "phone" && styles.methodTabActive,
-              ]}
-              onPress={() => setMethod("phone")}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.methodTabText,
-                  method === "phone" && styles.methodTabTextActive,
-                ]}
-              >
-                Phone
-              </Text>
-            </TouchableOpacity>
-            <View style={styles.methodDivider} />
-            <TouchableOpacity
-              style={[
-                styles.methodTab,
-                method === "email" && styles.methodTabActive,
-              ]}
-              onPress={() => setMethod("email")}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.methodTabText,
-                  method === "email" && styles.methodTabTextActive,
-                ]}
-              >
-                Email
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
         {/* Input row */}
         {stage === "password" ? (
           <View style={styles.passwordFlow}>
@@ -614,25 +524,6 @@ export default function SignUpScreen({
               </TouchableOpacity>
             </View>
           </View>
-        ) : method === "phone" ? (
-          <>
-            <View style={styles.inputRow}>
-              <View style={styles.countryBadge}>
-                <Text style={styles.flagEmoji}>🇵🇭</Text>
-                <Text style={styles.countryCode}>+63</Text>
-              </View>
-              <TextInput
-                style={styles.phoneInput}
-                value={phone}
-                onChangeText={setPhone}
-                placeholder={contactLabel}
-                placeholderTextColor="#C7CBDA"
-                keyboardType="phone-pad"
-                maxLength={10}
-                editable={!isProcessing}
-              />
-            </View>
-          </>
         ) : (
           <>
             <View style={styles.emailFlow}>
@@ -640,7 +531,7 @@ export default function SignUpScreen({
                 style={styles.emailInput}
                 value={email}
                 onChangeText={setEmail}
-                placeholder={contactLabel}
+                placeholder="Email Address"
                 placeholderTextColor="#C7CBDA"
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -675,35 +566,6 @@ export default function SignUpScreen({
               )}
             </View>
           </>
-        )}
-
-        {method === "phone" && stage === "verification" && (
-          <View style={styles.codeOnlyRow}>
-            <View style={styles.codeRow}>
-              <TextInput
-                style={styles.codeInput}
-                value={confirmationCode}
-                onChangeText={setConfirmationCode}
-                placeholder="XXXX"
-                placeholderTextColor="#C7CBDA"
-                keyboardType="number-pad"
-                maxLength={6}
-                editable={!isProcessing}
-              />
-              <TouchableOpacity
-                style={[
-                  styles.resendButton,
-                  styles.resendButtonInline,
-                  isProcessing && styles.resendButtonDisabled,
-                ]}
-                onPress={handleResendCode}
-                activeOpacity={0.7}
-                disabled={isProcessing}
-              >
-                <Text style={styles.resendLink}>Resend OTP</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
         )}
 
         {stage === "password" && (
@@ -920,68 +782,6 @@ const styles = StyleSheet.create({
     marginBottom: clamp(height * 0.028, 18, 28),
   },
 
-  // Method toggle
-  methodToggle: {
-    flexDirection: "row",
-    backgroundColor: SLATE,
-    borderRadius: 10,
-    overflow: "hidden",
-    marginBottom: 14,
-  },
-  methodTab: {
-    flex: 1,
-    paddingVertical: clamp(height * 0.017, 12, 16),
-    alignItems: "center",
-  },
-  methodTabActive: {
-    backgroundColor: SLATE,
-  },
-  methodTabText: {
-    fontSize: scaleFont(14),
-    fontWeight: "600",
-    color: "#A9B0C4",
-  },
-  methodTabTextActive: {
-    color: "#FFFFFF",
-  },
-  methodDivider: {
-    width: 1,
-    backgroundColor: "rgba(255,255,255,0.15)",
-  },
-
-  // Phone row
-  inputRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 20,
-    height: clamp(height * 0.06, 46, 54),
-  },
-  countryBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: SLATE_LIGHT,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    height: clamp(height * 0.06, 46, 54),
-  },
-  flagEmoji: {
-    fontSize: scaleFont(16),
-  },
-  countryCode: {
-    fontSize: scaleFont(14),
-    color: "#FFFFFF",
-    fontWeight: "600",
-  },
-  phoneInput: {
-    flex: 1,
-    height: clamp(height * 0.06, 46, 54),
-    backgroundColor: SLATE_LIGHT,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    fontSize: scaleFont(14),
-    color: "#FFFFFF",
-  },
   emailInput: {
     height: clamp(height * 0.06, 46, 54),
     backgroundColor: SLATE_LIGHT,
@@ -1036,9 +836,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     fontSize: scaleFont(14),
     color: "#FFFFFF",
-  },
-  codeOnlyRow: {
-    marginBottom: 20,
   },
   codeRow: {
     flexDirection: "row",

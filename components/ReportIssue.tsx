@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
@@ -122,6 +122,53 @@ export function ReportIssueButton({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSuccessVisible, setIsSuccessVisible] = useState(false);
+  const [isAlreadyReportedVisible, setIsAlreadyReportedVisible] = useState(false);
+  const [checkedTargetKey, setCheckedTargetKey] = useState<string | null>(null);
+  const [hasReported, setHasReported] = useState(false);
+  const targetKey = `${targetType}:${targetId}`;
+  const isCheckingReport = checkedTargetKey !== targetKey;
+
+  useEffect(() => {
+    let isActive = true;
+
+    const checkExistingReport = async () => {
+      try {
+        const supabase = getSupabaseClient();
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser();
+        if (userError) throw userError;
+
+        if (!user) {
+          if (isActive) setHasReported(false);
+          return;
+        }
+
+        const { data: existingReport, error: reportError } = await supabase
+          .from("issue_reports")
+          .select("report_id")
+          .eq("reporter_id", user.id)
+          .eq("target_type", targetType)
+          .eq("target_id", targetId)
+          .limit(1)
+          .maybeSingle();
+
+        if (reportError) throw reportError;
+        if (isActive) setHasReported(Boolean(existingReport));
+      } catch (error) {
+        console.error("Failed to check existing issue report:", error);
+        if (isActive) setHasReported(false);
+      } finally {
+        if (isActive) setCheckedTargetKey(targetKey);
+      }
+    };
+
+    void checkExistingReport();
+    return () => {
+      isActive = false;
+    };
+  }, [targetId, targetKey, targetType]);
 
   const closeForm = () => {
     if (isSubmitting) return;
@@ -212,6 +259,7 @@ export function ReportIssueButton({
       setImages([]);
       setIsIssuePickerOpen(false);
       setFormError(null);
+      setHasReported(true);
       setIsSuccessVisible(true);
     } catch (error) {
       console.error("Failed to submit issue report:", error);
@@ -233,18 +281,57 @@ export function ReportIssueButton({
   return (
     <>
       <TouchableOpacity
-        style={[styles.trigger, compact && styles.compactTrigger]}
+        style={[
+          styles.trigger,
+          compact && styles.compactTrigger,
+        ]}
         activeOpacity={0.8}
         accessibilityRole="button"
         accessibilityLabel={reportTitle}
+        disabled={isCheckingReport}
         onPress={() => {
+          if (hasReported) {
+            setIsAlreadyReportedVisible(true);
+            return;
+          }
           setFormError(null);
           setVisible(true);
         }}
       >
-        <Flag size={compact ? 15 : 17} color={compact ? "#8A94A6" : ORANGE} />
+        {isCheckingReport ? (
+          <ActivityIndicator size="small" color={MUTED} />
+        ) : (
+          <Flag size={compact ? 15 : 17} color={compact ? "#8A94A6" : ORANGE} />
+        )}
         {!compact && <Text style={styles.triggerText}>{reportTitle}</Text>}
       </TouchableOpacity>
+
+      <Modal
+        visible={isAlreadyReportedVisible}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setIsAlreadyReportedVisible(false)}
+      >
+        <View style={styles.successOverlay}>
+          <View style={styles.successModal}>
+            <View style={styles.successIcon}>
+              <Check size={22} color="#FFFFFF" strokeWidth={3} />
+            </View>
+            <Text style={styles.successTitle}>Already Reported</Text>
+            <Text style={styles.successMessage}>
+              You already submitted a report for this.
+            </Text>
+            <TouchableOpacity
+              style={styles.successButton}
+              onPress={() => setIsAlreadyReportedVisible(false)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.successButtonText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={visible}

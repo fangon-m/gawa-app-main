@@ -16,7 +16,11 @@ import * as Location from "expo-location";
 import MapView, { Circle, Marker } from "react-native-maps";
 import { getSupabaseClient } from "../../lib/supabase";
 import { geocodeAddress } from "../../lib/geocoding";
-import { filterJobsByAssessedTrades, getAssessedSkillNames } from "./contractorJobMatching";
+import {
+  filterJobsByAssessedTrades,
+  filterJobsByMatchingTrades,
+  getAssessedSkillNames,
+} from "./workerJobMatching";
 
 const ORANGE = "#E87B3E";
 const NAVY = "#282C3E";
@@ -158,9 +162,7 @@ export default function NearbyJobsScreen({ role }: { role: WorkerRole }) {
         return;
       }
 
-      const assessedSkillNames = role === "contractor"
-        ? await getAssessedSkillNames(user.id)
-        : null;
+      const assessedSkillNames = await getAssessedSkillNames(user.id);
       const position =
         (await Location.getLastKnownPositionAsync({
           maxAge: 5 * 60 * 1000,
@@ -185,9 +187,11 @@ export default function NearbyJobsScreen({ role }: { role: WorkerRole }) {
       const locatedJobs: NearbyJob[] = [];
       let geocodingFailures = 0;
       let unlocatedAddresses = 0;
-      const eligibleJobs = role === "contractor"
-        ? filterJobsByAssessedTrades((data ?? []) as JobPost[], assessedSkillNames ?? new Set())
-        : (data ?? []) as JobPost[];
+      const jobPosts = (data ?? []) as JobPost[];
+      const eligibleJobs =
+        role === "contractor"
+          ? filterJobsByAssessedTrades(jobPosts, assessedSkillNames)
+          : filterJobsByMatchingTrades(jobPosts, assessedSkillNames);
       const candidates = eligibleJobs.filter(
         (job) =>
           (Number.isFinite(job.job_latitude) && Number.isFinite(job.job_longitude)) ||

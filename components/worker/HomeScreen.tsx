@@ -17,7 +17,11 @@ import { Briefcase, ClipboardList, Map, MapPin, Plus, Wrench, type LucideIcon } 
 import * as LucideIcons from "lucide-react-native";
 import GawaPointsTopUpModal from "../GawaPointsTopUpModal";
 import { getSupabaseClient } from "../../lib/supabase";
-import { filterJobsByAssessedTrades, getAssessedSkillNames } from "./contractorJobMatching";
+import {
+  filterJobsByAssessedTrades,
+  filterJobsByMatchingTrades,
+  getAssessedSkillNames,
+} from "./workerJobMatching";
 
 const ORANGE = "#E87B3E";
 const NAVY = "#282C3E";
@@ -203,30 +207,21 @@ export default function WorkerHomeScreen({
         return;
       }
 
-      if (role === "contractor") {
-        const assessedSkillNames = await getAssessedSkillNames(user.id);
-        const { data, error } = await supabase
-          .from("job_posts")
-          .select("job_post_id, job_title, job_trades, service_type, job_address, budget, created_at")
-          .eq("job_status", "open")
-          .eq("hiring_option", role)
-          .order("budget", { ascending: false, nullsFirst: false });
-
-        if (error) throw error;
-        setJobs(filterJobsByAssessedTrades((data ?? []) as JobPost[], assessedSkillNames).slice(0, 3));
-        return;
-      }
-
+      const assessedSkillNames = await getAssessedSkillNames(user.id);
       const { data, error } = await supabase
         .from("job_posts")
         .select("job_post_id, job_title, job_trades, service_type, job_address, budget, created_at")
         .eq("job_status", "open")
         .eq("hiring_option", role)
-        .order("budget", { ascending: false, nullsFirst: false })
-        .limit(3);
+        .order("budget", { ascending: false, nullsFirst: false });
 
       if (error) throw error;
-      setJobs((data ?? []) as JobPost[]);
+      const openJobs = (data ?? []) as JobPost[];
+      const matchingJobs =
+        role === "contractor"
+          ? filterJobsByAssessedTrades(openJobs, assessedSkillNames)
+          : filterJobsByMatchingTrades(openJobs, assessedSkillNames);
+      setJobs(matchingJobs.slice(0, 3));
     } catch (error) {
       console.error("Failed to load open jobs:", error);
       setJobs([]);

@@ -22,7 +22,11 @@ import {
   SlidersHorizontal,
 } from "lucide-react-native";
 import { getSupabaseClient } from "../../lib/supabase";
-import { filterJobsByAssessedTrades, getUserSkillNames } from "./contractorJobMatching";
+import {
+  filterJobsByAssessedTrades,
+  filterJobsByMatchingTrades,
+  getUserSkillNames,
+} from "./workerJobMatching";
 
 const ORANGE = "#E87B3E";
 const NAVY = "#282C3E";
@@ -86,9 +90,7 @@ export default function AllJobsScreen({ role }: { role: WorkerRole }) {
       }
 
       const userTrades = await getUserSkillNames(user.id);
-      const assessedSkillNames = role === "contractor"
-        ? new Set(userTrades.map((trade) => trade.toLowerCase()))
-        : null;
+      const skillNames = new Set(userTrades.map((trade) => trade.toLowerCase()));
       const { data, error } = await supabase
         .from("job_posts")
         .select("job_post_id, job_title, job_trades, service_type, job_address, budget, created_at")
@@ -100,9 +102,9 @@ export default function AllJobsScreen({ role }: { role: WorkerRole }) {
       const openJobs = (data ?? []) as JobPost[];
       setWorkerTrades(userTrades);
       setJobs(
-        assessedSkillNames === null
-          ? openJobs
-          : filterJobsByAssessedTrades(openJobs, assessedSkillNames)
+        role === "contractor"
+          ? filterJobsByAssessedTrades(openJobs, skillNames)
+          : filterJobsByMatchingTrades(openJobs, skillNames)
       );
     } catch (error) {
       console.error("Failed to load jobs for browse screen:", error);

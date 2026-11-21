@@ -50,3 +50,16 @@ export function filterJobsByAssessedTrades<T extends JobWithTrades>(
     );
   });
 }
+
+export function filterJobsByMatchingTrades<T extends JobWithTrades>(
+  jobs: T[],
+  skillNames: Set<string>
+): T[] {
+  if (skillNames.size === 0) return [];
+
+  return jobs.filter((job) =>
+    (job.job_trades ?? []).some((trade) =>
+      skillNames.has(trade.trim().toLowerCase())
+    )
+  );
+}

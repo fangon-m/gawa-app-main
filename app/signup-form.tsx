@@ -9,14 +9,6 @@ export default function SignUpForm() {
       role={role ?? "Client"}
       onBack={() => router.back()}
       onSignIn={() => router.push("/login")}
-      onSubmit={({ method, contact, password }) => {
-        console.log("Account created:", {
-          role: role ?? "Client",
-          method,
-          contact,
-          password,
-        });
-      }}
     />
   );
 }
